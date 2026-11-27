@@ -4,7 +4,7 @@ This host update lets the terminal compare a dragged stack with its current slot
 
 ## Install or restore
 
-1. Choose the archive matching the host exactly. `dev.31.21` targets the public Kiln release. `dev32-5e440a8b` targets the specific integration-lab build dated November 27, 2026. The installer checks the SHA-256 of **both** original files. An unrecognized host needs a build based on its own source.
+1. Choose the archive matching the host exactly. `dev.31.22` targets the public Kiln release. The installer checks the SHA-256 of **both** original files. An unrecognized host needs a build based on its own source.
 2. Stop the dedicated server. For a locally hosted or solo world, close the game. Extract this archive in a separate folder. Install the normal Flamebound Ledger mod on the host and every playing client through Kiln.
 3. From the extracted folder, run these commands with Python 3.9 or newer. Give the directory containing `kiln/` as the final argument. On Windows, `py -3` can be used in place of `python3`.
 
@@ -30,4 +30,4 @@ dotnet build managed/services/Kiln.Items -c Release
 wine native/build/cmake/bin/items-tests/items-move-test.exe checked
 ```
 
-The native build uses Kiln’s documented clang-cl/xwin toolchain on Linux. The old request prefix and move calls remain compatible. The managed service probes a checked-move bit in the native status table, and a host without it refuses checked moves. The ordinary mod compiles against the public dev.31.21 MDK.
+The native build uses Kiln’s documented clang-cl/xwin toolchain on Linux. The old request prefix and move calls remain compatible. The managed service probes a checked-move bit in the native status table, and a host without it refuses checked moves. The ordinary mod compiles against the public dev.31.22 MDK.

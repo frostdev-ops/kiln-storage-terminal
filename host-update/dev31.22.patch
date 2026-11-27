@@ -1,0 +1,791 @@
+diff --git i/crates/sfi/kiln-abi/abi-manifest.json w/crates/sfi/kiln-abi/abi-manifest.json
+index 55298ad7..18868eb4 100644
+--- i/crates/sfi/kiln-abi/abi-manifest.json
++++ w/crates/sfi/kiln-abi/abi-manifest.json
+@@ -3428,6 +3428,15 @@
+           },
+           "size": 24
+         },
++        "KilnItemsCheckedMoveRequest": {
++          "align": 8,
++          "fields": {
++            "base": 0,
++            "destination": 56,
++            "source": 40
++          },
++          "size": 72
++        },
+         "KilnItemsEquipRequest": {
+           "align": 8,
+           "fields": {
+@@ -3892,6 +3901,16 @@
+           },
+           "size": 32
+         },
++        "KilnItemsSlotWitness": {
++          "align": 4,
++          "fields": {
++            "count": 4,
++            "item": 0,
++            "pide": 8,
++            "stamp": 12
++          },
++          "size": 16
++        },
+         "KilnItemsSocketRoll": {
+           "align": 4,
+           "fields": {
+@@ -4156,7 +4175,7 @@
+           "size": 40
+         }
+       },
+-      "sha256": "95dc56ec73156d04329d5309cf499acbc78c9c2980175a58a2be2eb03dffe117"
++      "sha256": "1cabf6fa8cf3d1737b770c160eac0a19e8ff8f3076d9c1829280bdae9b2a9c98"
+     },
+     "native/core/abi/services/kiln_items_inventory_kinds.h": {
+       "function_macros": [],
+@@ -10365,7 +10384,7 @@
+   },
+   "outputs": {
+     "src/bindings.rs": "134028a6a9914076cab3f71f98d356141d4fe36c4d7f51bac6a11819501ed935",
+-    "src/layout.rs": "b9cdfdfde6bd2d9b90ef8dac6b8cc69870531db9269979aef17e029ad270a995",
++    "src/layout.rs": "de428635d2d63e96799597a18ac24a3207cdc9e673ef575685b0a464d3481de5",
+     "src/services/kiln_abilities.rs": "a24dff6123db80e30ed1b2e33f87c772a40982ec3ce379347ca96bb81579f6cb",
+     "src/services/kiln_assets.rs": "e7fe4eb1c4d53ad31eeaf05be06f41c551a49362ad5bd4174465ec18a03effe0",
+     "src/services/kiln_assets_vfx.rs": "90ed8ce5ad512bbf4f002db3277bc3b439d648ca437a58d4477eac4ce46c3b81",
+@@ -10395,7 +10414,7 @@
+     "src/services/kiln_gameplay.rs": "697b6e9a231122dd29e33b1b96bc050afd822950077bc1ca2d5d1caabf70fe43",
+     "src/services/kiln_gemcraft.rs": "07cb3321ad95f3ec8b694f78a02d561a14002338c8ee536b2df6fe17c8f1a4e6",
+     "src/services/kiln_hooks.rs": "d3ff34a15e0da4580df5ffcdd09dafd5d31d949e3cafcfc3924bf9d2c729c1b6",
+-    "src/services/kiln_items.rs": "997cdc279dc7704128c8d47efff8cd395652e0b93679a9c34848d6c54b6d5519",
++    "src/services/kiln_items.rs": "b0c11e99a56546276015ef5ba2bb7a0057c080763b9cd0267e02eeeb71bb64d0",
+     "src/services/kiln_items_inventory_kinds.rs": "8527dd431495bac7067076e59756f8ca82c3113c07e79603247356dee89c3fe2",
+     "src/services/kiln_items_storage.rs": "391c254d91450e0f3c935d59c3d4917ce6aafe49fd7b645d1de00ee38f6d1c07",
+     "src/services/kiln_launch.rs": "6ffbec313079a115faf49075248fc663d858f91a38d4a804f09c1deeae4dc61b",
+diff --git i/crates/sfi/kiln-abi/src/layout.rs w/crates/sfi/kiln-abi/src/layout.rs
+index 74390357..acd4a3f1 100644
+--- i/crates/sfi/kiln-abi/src/layout.rs
++++ w/crates/sfi/kiln-abi/src/layout.rs
+@@ -2512,6 +2512,17 @@ const _: () = {
+     assert!(core::mem::offset_of!(crate::services::kiln_items::KilnItemsMoveRequest, count) == 20);
+     assert!(core::mem::offset_of!(crate::services::kiln_items::KilnItemsMoveRequest, slot) == 24);
+     assert!(core::mem::offset_of!(crate::services::kiln_items::KilnItemsMoveRequest, to_slot) == 32);
++    assert!(core::mem::size_of::<crate::services::kiln_items::KilnItemsSlotWitness>() == 16);
++    assert!(core::mem::align_of::<crate::services::kiln_items::KilnItemsSlotWitness>() == 4);
++    assert!(core::mem::offset_of!(crate::services::kiln_items::KilnItemsSlotWitness, item) == 0);
++    assert!(core::mem::offset_of!(crate::services::kiln_items::KilnItemsSlotWitness, count) == 4);
++    assert!(core::mem::offset_of!(crate::services::kiln_items::KilnItemsSlotWitness, pide) == 8);
++    assert!(core::mem::offset_of!(crate::services::kiln_items::KilnItemsSlotWitness, stamp) == 12);
++    assert!(core::mem::size_of::<crate::services::kiln_items::KilnItemsCheckedMoveRequest>() == 72);
++    assert!(core::mem::align_of::<crate::services::kiln_items::KilnItemsCheckedMoveRequest>() == 8);
++    assert!(core::mem::offset_of!(crate::services::kiln_items::KilnItemsCheckedMoveRequest, base) == 0);
++    assert!(core::mem::offset_of!(crate::services::kiln_items::KilnItemsCheckedMoveRequest, source) == 40);
++    assert!(core::mem::offset_of!(crate::services::kiln_items::KilnItemsCheckedMoveRequest, destination) == 56);
+     assert!(core::mem::size_of::<crate::services::kiln_items::KilnItemsMoveChange>() == 32);
+     assert!(core::mem::align_of::<crate::services::kiln_items::KilnItemsMoveChange>() == 8);
+     assert!(core::mem::offset_of!(crate::services::kiln_items::KilnItemsMoveChange, from_slot) == 0);
+diff --git i/crates/sfi/kiln-abi/src/services/kiln_items.rs w/crates/sfi/kiln-abi/src/services/kiln_items.rs
+index 341c2a45..6ae48981 100644
+--- i/crates/sfi/kiln-abi/src/services/kiln_items.rs
++++ w/crates/sfi/kiln-abi/src/services/kiln_items.rs
+@@ -71,6 +71,7 @@ pub const KILN_ITEMS_GEM_SLOT: i32 = 512;
+ pub const KILN_ITEMS_GEM_SLOT_ANY: i32 = 1024;
+ pub const KILN_ITEMS_GIVE_EQUIP_DRY_RUN: u32 = 2;
+ pub const KILN_ITEMS_GIVE_EQUIP_TAKE: u32 = 4;
++pub const KILN_ITEMS_HAS_CHECKED_MOVE: u32 = 1;
+ pub const KILN_ITEMS_INSTANCES_EXHAUSTED: i32 = 2;
+ pub const KILN_ITEMS_INSTANCES_ON: i32 = 1;
+ pub const KILN_ITEMS_INSTANCE_DURABILITY: i32 = 32;
+@@ -90,6 +91,7 @@ pub const KILN_ITEMS_MAX_FUEL_CHANGES: u32 = 16;
+ pub const KILN_ITEMS_MAX_INVENTORIES: u32 = 32;
+ pub const KILN_ITEMS_MAX_MOVE_CHANGES: u32 = 16;
+ pub const KILN_ITEMS_MOVE_ACTIONBAR: i32 = 4;
++pub const KILN_ITEMS_MOVE_CHECKED: i32 = 16;
+ pub const KILN_ITEMS_MOVE_DRY_RUN: i32 = 1;
+ pub const KILN_ITEMS_MOVE_EQUIPPED: i32 = 2;
+ pub const KILN_ITEMS_MOVE_SILENT: i32 = 8;
+@@ -372,6 +374,23 @@ pub struct KilnItemsMoveRequest {
+     pub to_slot: KilnSlotId,
+ }
+ 
++#[repr(C)]
++#[derive(Clone, Copy)]
++pub struct KilnItemsSlotWitness {
++    pub item: KilnItemId,
++    pub count: u32,
++    pub pide: KilnEntity,
++    pub stamp: u32,
++}
++
++#[repr(C)]
++#[derive(Clone, Copy)]
++pub struct KilnItemsCheckedMoveRequest {
++    pub base: KilnItemsMoveRequest,
++    pub source: KilnItemsSlotWitness,
++    pub destination: KilnItemsSlotWitness,
++}
++
+ #[repr(C)]
+ #[derive(Clone, Copy)]
+ pub struct KilnItemsMoveChange {
+diff --git i/docs/kiln/modding/inventory.md w/docs/kiln/modding/inventory.md
+index ffa3c811..5c900bc9 100644
+--- i/docs/kiln/modding/inventory.md
++++ w/docs/kiln/modding/inventory.md
+@@ -75,6 +75,38 @@ players and the save follow, as after a drag and drop.
+ - It runs in the next sim step, in kiln.items' program, like give and take; the task completes on the tick thread one step
+   later. A mod that unloads drops its callbacks. `Items.MovesAvailable` says whether this game build has it.
+ 
++### Checked moves
++
++`Items.Move` names its source by slot number: when it runs, it moves whatever is in that slot then. A move a player asked
++for on an old view (a drag and drop in a mod's own inventory screen, a request that arrives twice) can then move another
++stack, or another piece of gear. `Items.MoveChecked` (since 0.2.0-dev.32) takes the slots as a read listed them and moves
++only while they still hold that:
++
++```csharp
++var seen = Items.Read(player)!.Slots.First(s => s.Item == flint);   // what the player dragged
++var spot = Items.Read(chest)!.Slots.First(s => s.IsEmpty);          // where they dropped it
++if (Items.CheckedMovesAvailable)
++{
++    MoveResult r = await Items.MoveChecked(player, seen, chest, 3, spot);   // exactly 3, exactly into that slot
++    if (r.Status == ItemsStatus.SlotChanged) { /* the view was old: send the player a fresh one */ }
++}
++```
++
++- The source must still hold the item and the count it held, and gear the same item entity with the same stamp
++  (`seen.Ref`). The destination, when you give one, must still hold what it held (an empty slot: still empty), and the
++  whole count must fit there: nothing goes to another slot and nothing moves in part. Without a destination Kiln chooses,
++  as for `Items.Move`, and a part may move (`Partial`).
++- kiln.items checks this inside the move's own transaction, in the step the move runs, so nothing can change between the
++  check and the move.
++- `SlotChanged`: a slot changed (read again). `NoRoom`: the destination cannot take the whole count. `Refused`: as for
++  `Items.Move`. Nothing moved then, in either inventory.
++- The same request twice moves once: the second finds its source changed. A plain stack has no identity, so a stack of the
++  same item and count put in its place passes.
++- No options: equipped and held items and the action bar are refused, as by `Items.Move` without options.
++- `Items.CheckedMovesAvailable` is false on an older Kiln (then `MoveChecked` is `Unavailable` and says to update Kiln) and
++  while moves are off. Gear also needs capability `items.instances`; without it a checked move of gear is `Unavailable`.
++- The test kit does not model moves: offline, `CheckedMovesAvailable` is false and `MoveChecked` is `Unavailable`.
++
+ ## Using a consumable for a player (0.2.0-dev.30.3)
+ 
+ To make a player eat, drink or use a potion from code, put the item in one of their own slots and call
+diff --git i/docs/kiln/services/items.md w/docs/kiln/services/items.md
+index ed24e49e..c4e681aa 100644
+--- i/docs/kiln/services/items.md
++++ w/docs/kiln/services/items.md
+@@ -282,6 +282,30 @@ a player wears: for example, `Items.Unequip(player, EquipmentSlot.ArmourHead)` (
+ `Items.Equip`. Moving
+ between two slots of one chest is not offered.
+ 
++**Checked moves** (since 0.2.0-dev.32, asked for by Flamebound Ledger). `Items.Move` names its source by slot number, so a
++request made on an old view (a drag and drop from a terminal's list, a request sent twice) moves whatever is in that slot
++when it runs. `Items.MoveChecked(from, expected, to, count, destination)` moves `count` items of `expected` (an
++`InventorySlot` from `Items.Read`) only while that slot still holds what the read saw: the item and the count, and for gear
++the same item entity with the same stamp (`expected.Ref`). With `destination` (a slot of `to` from a read), that slot must
++still hold what it held (empty: still empty), and the whole count lands there or nothing moves; without one, Kiln chooses
++as for `Items.Move` and a part may move (`Partial`). kiln.items checks both slots inside the move's own inventory
++transaction, in the step it runs, so nothing changes between the check and the move.
++- `SlotChanged`: a slot no longer holds what was read. `NoRoom`: the destination cannot take the whole count (full,
++  another item, or room for part). `Refused`: as for `Items.Move`, and anything that would land elsewhere. In each case the
++  move is rolled back and both inventories are as before.
++- A request that already ran finds its source changed and is `SlotChanged`: it commits once. A plain stack has no
++  identity: a stack of the same item and count put in its place passes.
++- No `MoveOptions`: a player's equipped or held items and the action bar are refused, as by `Items.Move` without options.
++- `Items.CheckedMovesAvailable`: capability `items.move`, the kiln_items program running, and a kiln.items that has checked
++  moves (an older runtime: false, and `MoveChecked` is `Unavailable` saying to update Kiln). Gear also needs
++  `items.instances` (without it no read carries a stamp: `Unavailable`).
++- C: set `KILN_ITEMS_MOVE_CHECKED` on a STACK move and pass a `KilnItemsCheckedMoveRequest` (`size` at least its sizeof)
++  with the two `KilnItemsSlotWitness`; an older kiln.items refuses the flag. `status2` reports `KILN_ITEMS_HAS_CHECKED_MOVE`
++  in `reserved`.
++- Tests: `native/services/items/tests/move_test.cpp` (`checked_move_test`), `managed/tests/Kiln.Items.Tests/CheckedMoveTests.cs`;
++  the game's side: Flamebound Ledger's lab fixture (a deposit into a magic chest, a stale drag refused, a withdraw into an
++  exact bag slot, a request sent twice moving once). The guide: [modding/inventory.md](../modding/inventory.md#checked-moves).
++
+ C (header size >= `sizeof(KilnItemsApi)` of v3): `move` (a `KilnItemsMoveRequest`: STACK, QUICK_STACK or MOVE_ALL; callback with a
+ `KilnItemsMoveResult` and its ledger, tick thread Pre), `container_name` (tick thread), `transfer_rule` / `transfer_listen` /
+ `transfer_report` / `transfer_end` (the first registration installs the hooks), `status2`. A transfer handler runs inside the game's
+diff --git i/managed/Kiln.Analyzers/src/Kiln.Analyzers/KilnApis.g.cs w/managed/Kiln.Analyzers/src/Kiln.Analyzers/KilnApis.g.cs
+index b7db8588..9dc4e25c 100644
+--- i/managed/Kiln.Analyzers/src/Kiln.Analyzers/KilnApis.g.cs
++++ w/managed/Kiln.Analyzers/src/Kiln.Analyzers/KilnApis.g.cs
+@@ -452,6 +452,7 @@ internal static partial class KilnApis
+         "M:Kiln.Items.LabMoveUnseen(Kiln.EntityId,Kiln.SlotId,Kiln.EntityId)", // Items.LabMoveUnseen(EntityId, SlotId, EntityId): via Items.SubmitMove(ItemsNative.MoveRequest, string, bool)
+         "M:Kiln.Items.Move(Kiln.EntityId,Kiln.SlotId,Kiln.EntityId,System.Int32,Kiln.MoveOptions,System.Nullable{Kiln.SlotId})", // Items.Move(EntityId, SlotId, EntityId, int, MoveOptions, SlotId?): via Items.SubmitMove(ItemsNative.MoveRequest, string, bool)
+         "M:Kiln.Items.MoveAll(Kiln.EntityId,Kiln.EntityId,Kiln.MoveOptions)", // Items.MoveAll(EntityId, EntityId, MoveOptions): via Items.SubmitMove(ItemsNative.MoveRequest, string, bool)
++        "M:Kiln.Items.MoveChecked(Kiln.EntityId,Kiln.InventorySlot,Kiln.EntityId,System.Int32,Kiln.InventorySlot)", // Items.MoveChecked(EntityId, InventorySlot, EntityId, int, InventorySlot?): Services.RequireTickThread
+         "M:Kiln.Items.PlanSet(Kiln.EntityId,Kiln.EquipmentSet)", // Items.PlanSet(EntityId, EquipmentSet): Services.RequireTickThread
+         "M:Kiln.Items.PlayerStorages.Of(Kiln.EntityId)", // Items.PlayerStorages.Of(EntityId): via PlayerStorageRuntime.Of(EntityId)
+         "M:Kiln.Items.PlayerStorages.ReturnOrphans(Kiln.EntityId,System.String,Kiln.OrphanTarget)", // Items.PlayerStorages.ReturnOrphans(EntityId, string, OrphanTarget): via PlayerStorageRuntime.ReturnOrphans(EntityId, string, OrphanTarget)
+@@ -931,6 +932,7 @@ internal static partial class KilnApis
+         "P:Kiln.Hooks.Available=kiln.hooks", // HooksNative.T != null: Services.Get("kiln.hooks")
+         "P:Kiln.Items.ArmorAvailable=items.gear.armor,kiln.items", // Can("items.gear.armor"); V8Scales != null: Services.Get("kiln.items")
+         "P:Kiln.Items.Available=kiln.items", // Can("kiln.items")
++        "P:Kiln.Items.CheckedMovesAvailable=items.move", // Can("items.move")
+         "P:Kiln.Items.ContainerNamesAvailable=items.names", // Can("items.names")
+         "P:Kiln.Items.ContainerRenameAvailable=items.rename", // Can("items.rename")
+         "P:Kiln.Items.Fuel.Available=items.fuel", // Can("items.fuel")
+diff --git i/managed/Kiln.Analyzers/tests/Kiln.Analyzers.Tests/TablesTests.cs w/managed/Kiln.Analyzers/tests/Kiln.Analyzers.Tests/TablesTests.cs
+index b80099e5..ffd673e5 100644
+--- i/managed/Kiln.Analyzers/tests/Kiln.Analyzers.Tests/TablesTests.cs
++++ w/managed/Kiln.Analyzers/tests/Kiln.Analyzers.Tests/TablesTests.cs
+@@ -13,6 +13,8 @@ public sealed class TablesTests
+     // Creative effects (0.2.0-dev.31.2, Kiln.Rules): missing from the table until its regeneration for 0.2.0-dev.31.14
+     [InlineData("M:Kiln.Creative.Effects(Kiln.EntityId)")]
+     [InlineData("M:Kiln.Creative.SetEffect(Kiln.EntityId,System.String,System.Boolean)")]
++    // Items.MoveChecked (0.2.0-dev.32): Services.RequireTickThread, missing until the table's regeneration in its review
++    [InlineData("M:Kiln.Items.MoveChecked(Kiln.EntityId,Kiln.InventorySlot,Kiln.EntityId,System.Int32,Kiln.InventorySlot)")]
+     public void Tick_thread_members(string id) => Assert.Contains(id, KilnApis.TickThread);
+ 
+     [Theory]
+@@ -64,6 +66,7 @@ public sealed class TablesTests
+     [InlineData("P:Kiln.Crosshair.Available", "kiln.client.crosshair")]    // => CrosshairNative.Members != null && Capabilities.Is(...)
+     [InlineData("P:Kiln.Crosshair.Available", "client.crosshair")]
+     [InlineData("P:Kiln.PadInput.Available", "kiln.ui.input")]             // UiNative.Input == null: false
++    [InlineData("P:Kiln.Items.CheckedMovesAvailable", "items.move")]       // => Can(Caps.Move) && ... (0.2.0-dev.32)
+     public void Capability_guards(string property, string row) =>
+         Assert.Contains(KilnApis.CapabilityGuards, g => g.StartsWith(property + "=", StringComparison.Ordinal) && g.Substring(property.Length + 1).Split(',').Contains(row));
+ 
+diff --git i/managed/services/Kiln.Items/Moves.cs w/managed/services/Kiln.Items/Moves.cs
+index 67e04bbe..d3963483 100644
+--- i/managed/services/Kiln.Items/Moves.cs
++++ w/managed/services/Kiln.Items/Moves.cs
+@@ -43,6 +43,38 @@ public static unsafe partial class Items
+     /// The session part is read live; <c>items.moves</c> carries it in the registry, up to a second late.</summary>
+     public static bool MovesAvailable => Can(Caps.Move) && Status3()?.Moves == true;
+ 
++    // `Can(row) && ...`: the shape KILN121's guard table recognises (tools/ApiScan/CapabilityGuards.cs), so a mod that
++    // asks this before Items.MoveChecked has asked for items.move
++    /// <summary>True when <see cref="MoveChecked"/> works right now: moves work (capability <c>items.move</c>, and the
++    /// kiln_items program runs in the server world, as <see cref="MovesAvailable"/>) and this runtime's kiln.items checks
++    /// the witnesses inside the move (since 0.2.0-dev.32; an older one answers false). Gear also needs
++    /// <c>items.instances</c>: without it no read carries a stamp, and <see cref="MoveChecked"/> of gear is
++    /// <see cref="ItemsStatus.Unavailable"/>. Read live.</summary>
++    public static bool CheckedMovesAvailable => Can(Caps.Move) && CheckedMovesReported();
++
++    // kiln.items' own answer (status2): its moves run, and it sets KILN_ITEMS_HAS_CHECKED_MOVE (an older runtime leaves
++    // status2's reserved word 0, and its move refuses KILN_ITEMS_MOVE_CHECKED)
++    private static bool CheckedMovesReported()
++    {
++        var t = V3;
++        if (t == null) return false;
++        ItemsNative.Status2 status = default;
++        status.Size = (uint)sizeof(ItemsNative.Status2);
++        return t->GetStatus2(&status) == ItemsNative.Ok && status.Moves != 0 && (status.Reserved & ItemsNative.HasCheckedMove) != 0;
++    }
++
++    // Why MoveChecked cannot run now, in words (its status is Unavailable either way).
++    private static string CheckedMovesMissing()
++    {
++        const string api = "Items.MoveChecked: ";
++        if (V3 == null) return api + (T == null ? "kiln.items is unavailable" : "this Kiln runtime's kiln.items has no moves (update Kiln)");
++        var s = Status3();
++        if (!Can(Caps.Move) || s is not { Moves: true })
++            return api + "moves are not available: " + (s?.Detail is { Length: > 0 } d ? d
++                : Can(Caps.Move) ? "the kiln_items program is not running" : "capability items.move is off");
++        return api + "this Kiln runtime's kiln.items has no checked moves (update Kiln)";
++    }
++
+     /// <summary>True when <see cref="ContainerName"/> can read names on this game build (capability
+     /// <c>items.names</c>).</summary>
+     public static bool ContainerNamesAvailable => Can(Caps.Names);
+@@ -170,6 +202,84 @@ public static unsafe partial class Items
+     public static Task<MoveResult> MoveAll(EntityId from, EntityId to, MoveOptions options = MoveOptions.None) =>
+         SubmitMove(NewMove(MoveKind.All, from, to, options), "Items.MoveAll");
+ 
++    /// <summary>
++    /// Moves <paramref name="count"/> items of a slot only while it still holds what a read saw, and, with
++    /// <paramref name="destination"/>, only into exactly that slot while it still holds what the read saw: for a drag and
++    /// drop a player made on an old view, a request sent twice, a slot another player emptied meanwhile. Gear keeps its
++    /// item entity, as with <see cref="Move"/>.
++    /// </summary>
++    /// <param name="from">The inventory owner the items leave.</param>
++    /// <param name="expected">The slot of <paramref name="from"/> as <see cref="Read"/> listed it: its item and count must
++    /// still be there, and for gear the same item entity with the same stamp (<see cref="InventorySlot.Ref"/>).</param>
++    /// <param name="to">The inventory owner they enter; not <paramref name="from"/>.</param>
++    /// <param name="count">How many: 1 to the slot's count (gear: 1).</param>
++    /// <param name="destination">null: Kiln's choice, as <see cref="Move"/> without a slot (a part may move:
++    /// <see cref="ItemsStatus.Partial"/>). A slot of <paramref name="to"/> as a read listed it: it must still hold what it
++    /// held (an empty one: still empty), and the whole count lands there or nothing moves.</param>
++    /// <remarks>
++    /// <para>kiln.items checks the slots inside the move's own inventory transaction, in the sim step it runs, so nothing
++    /// can change between the check and the move. <see cref="ItemsStatus.SlotChanged"/>: a slot no longer holds what was
++    /// read (read again). <see cref="ItemsStatus.NoRoom"/>: the destination cannot take the whole count (full, another
++    /// item, or room for only part). <see cref="ItemsStatus.Refused"/>: as <see cref="Move"/>, and anything that would land
++    /// elsewhere. Then nothing moved and both inventories are as before. A request that already ran finds its source
++    /// changed (SlotChanged): it commits once. A plain stack has no identity: one of the same item and count put in its
++    /// place passes.</para>
++    /// <para>No <see cref="MoveOptions"/>: a player's equipped or held items and the action bar are refused, as by
++    /// <see cref="Move"/> without options. <see cref="ItemsStatus.Unavailable"/> (why in <see cref="MoveResult.Message"/>)
++    /// when <see cref="CheckedMovesAvailable"/> is false (an older Kiln: update it), or for gear while
++    /// <c>items.instances</c> is off; <see cref="ItemsStatus.Invalid"/> for a count outside 1 to the slot's, an empty
++    /// <paramref name="expected"/>, or gear whose slot carries no stamp. Runs in the next sim step; the task completes on
++    /// the tick thread one step later.</para>
++    /// </remarks>
++    /// <exception cref="ArgumentNullException"><paramref name="expected"/> is null.</exception>
++    /// <example><code>
++    /// var seen = Items.Read(player)!.Slots.First(s => s.Item == flint);   // what the player dragged
++    /// var spot = Items.Read(chest)!.Slots.First(s => s.IsEmpty);          // where they dropped it
++    /// MoveResult r = await Items.MoveChecked(player, seen, chest, 3, spot);
++    /// if (r.Status == ItemsStatus.SlotChanged) { /* the view was old: send the player a fresh one */ }
++    /// </code></example>
++    [RequiresCapability(Caps.Move)]
++    [TickThreadOnly]
++    public static Task<MoveResult> MoveChecked(EntityId from, InventorySlot expected, EntityId to, int count, InventorySlot? destination = null)
++    {
++        ArgumentNullException.ThrowIfNull(expected);
++        Services.RequireTickThread("Items.MoveChecked");
++        if (!CheckedMovesAvailable)
++            return Task.FromResult(MoveResult.Fail(ItemsStatus.Unavailable, MoveKind.Stack, from, to, CheckedMovesMissing()));
++        if (expected.IsEmpty || expected.Slot.IsNone || count < 1 || count > 100000 || count > expected.Count ||
++            destination is { Slot.IsNone: true })
++            return MoveInvalid(MoveKind.Stack, from, to, "invalid source, destination or amount");
++        var r = NewMove(MoveKind.Stack, from, to, MoveOptions.None);
++        r.Flags |= ItemsNative.MoveChecked;  // an older kiln.items refuses it (CheckedMovesAvailable is false there)
++        r.Slot = expected.Slot.Value;
++        r.ToSlot = destination?.Slot.Value ?? 0;
++        r.Count = (uint)count;
++        if (!Witness(expected, out r.Source) || (destination != null && !Witness(destination, out r.Destination)))
++        {
++            // gear is witnessed by its stamp: none while items.instances is off (every read's Ref is None then)
++            var gear = !expected.ItemEntity.IsNone || destination is { ItemEntity.IsNone: false };
++            return gear && !Can(Caps.Instances)
++                ? Task.FromResult(MoveResult.Fail(ItemsStatus.Unavailable, MoveKind.Stack, from, to,
++                    "Items.MoveChecked: gear is checked by its stamp, and capability items.instances is off"))
++                : MoveInvalid(MoveKind.Stack, from, to, "the selected item has no usable instance stamp");
++        }
++        return SubmitMove(r, "Items.MoveChecked");
++    }
++
++    private static bool Witness(InventorySlot slot, out ItemsNative.SlotWitness witness)
++    {
++        witness = default;
++        if (slot.IsEmpty) return true;
++        witness.Item = slot.Item.Value;
++        witness.Count = (uint)slot.Count;
++        if (slot.ItemEntity.IsNone) return !slot.IsGear;
++        if (slot.Ref.Entity.Id != slot.ItemEntity || slot.Ref.Item != slot.Item ||
++            IdentitySources.PlaceOf(slot.Ref.Entity.Serial) != EntitySourceOrder.Items) return false;
++        witness.Pide = slot.ItemEntity.Value;
++        witness.Stamp = StampOf(slot.Ref, nameof(slot));
++        return witness.Stamp != 0;
++    }
++
+     private static ItemsNative.MoveRequest NewMove(MoveKind kind, EntityId from, EntityId to, MoveOptions options)
+     {
+         var r = new ItemsNative.MoveRequest
+diff --git i/managed/services/Kiln.Items/Native.cs w/managed/services/Kiln.Items/Native.cs
+index 8dd6866f..58771775 100644
+--- i/managed/services/Kiln.Items/Native.cs
++++ w/managed/services/Kiln.Items/Native.cs
+@@ -221,7 +221,8 @@ internal static unsafe class ItemsNative
+ 
+     // ---- v3: moves, container names, transfer rules and reports ----
+     public const uint MoveStack = 0, MoveQuickStack = 1, MoveAllKind = 2;
+-    public const uint MoveDryRun = 0x01, MoveEquipped = 0x02, MoveActionBar = 0x04, MoveSilent = 0x08;
++    public const uint MoveDryRun = 0x01, MoveEquipped = 0x02, MoveActionBar = 0x04, MoveSilent = 0x08, MoveChecked = 0x10;
++    public const uint HasCheckedMove = 0x01;  // KILN_ITEMS_HAS_CHECKED_MOVE in Status2.Reserved (0.2.0-dev.32)
+     public const uint TransferQuickStack = 1, TransferMoveAll = 2, TransferAny = 3;
+     public const uint TransferByMod = 1, TransferCanceled = 2, TransferDryRun = 4;  // DryRun: native handler events only, never in reports
+     public const uint RuleKeepSlot = 1, RuleKeepItem = 2, RuleDeny = 3;
+@@ -237,6 +238,13 @@ internal static unsafe class ItemsNative
+         public uint Count;
+         public ulong Slot;
+         public ulong ToSlot;
++        public SlotWitness Source, Destination;
++    }
++
++    [StructLayout(LayoutKind.Sequential)]
++    public struct SlotWitness
++    {
++        public uint Item, Count, Pide, Stamp;
+     }
+ 
+     [StructLayout(LayoutKind.Sequential)]
+diff --git i/managed/services/Kiln.Items/PublicAPI.Unshipped.txt w/managed/services/Kiln.Items/PublicAPI.Unshipped.txt
+index 7dc5c581..2fc68310 100644
+--- i/managed/services/Kiln.Items/PublicAPI.Unshipped.txt
++++ w/managed/services/Kiln.Items/PublicAPI.Unshipped.txt
+@@ -1 +1,3 @@
+ #nullable enable
++static Kiln.Items.CheckedMovesAvailable.get -> bool
++static Kiln.Items.MoveChecked(Kiln.EntityId from, Kiln.InventorySlot! expected, Kiln.EntityId to, int count, Kiln.InventorySlot? destination = null) -> System.Threading.Tasks.Task<Kiln.MoveResult!>!
+diff --git i/native/core/abi/services/kiln_items.h w/native/core/abi/services/kiln_items.h
+index 32594d23..c754d9c5 100644
+--- i/native/core/abi/services/kiln_items.h
++++ w/native/core/abi/services/kiln_items.h
+@@ -347,6 +347,7 @@ enum {
+     KILN_ITEMS_MOVE_ACTIONBAR = 0x04u, /* STACK: may take from and fill a player's action-bar pages (default: refused
+                                           as a source, skipped as a destination); MOVE_ALL: takes the action bar along
+                                           (default: it stays) */
++    KILN_ITEMS_MOVE_CHECKED = 0x10u,   /* STACK: requires KilnItemsCheckedMoveRequest and exact slot witnesses */
+     KILN_ITEMS_MOVE_SILENT = 0x08u,    /* QUICK_STACK / MOVE_ALL: no transfer rules or events (the caller is a handler) */
+ };
+ 
+@@ -369,6 +370,26 @@ typedef struct KilnItemsMoveRequest {
+                             arrived anywhere else, or items lost on the way, roll the move back as REFUSED. */
+ } KilnItemsMoveRequest;
+ 
++/* Read from a slot of its holder. Plain items have pide/stamp zero. For a named destination only, all zeros
++ * means it must still be empty. Item entity stamps are those returned in the inventory slot by kiln.items v4. */
++typedef struct KilnItemsSlotWitness {
++    KilnItemId item;
++    uint32_t count;
++    KilnEntity pide;
++    uint32_t stamp;
++} KilnItemsSlotWitness;
++
++/* The original 40-byte request remains valid. Setting CHECKED adds this tail and requires KILN_MOVE_STACK.
++ * A specified destination must still match and receive the entire requested count in that exact slot. */
++typedef struct KilnItemsCheckedMoveRequest {
++    KilnItemsMoveRequest base;
++    KilnItemsSlotWitness source;
++    KilnItemsSlotWitness destination;
++} KilnItemsCheckedMoveRequest;
++
++/* KilnItemsStatus2.reserved bits. Older runtimes report zero and refuse the checked request flag. */
++#define KILN_ITEMS_HAS_CHECKED_MOVE 0x01u
++
+ /* One piece of the ledger: `amount` of `item` left `from_slot` and arrived in `to_slot`. Gear (a stack with an item
+  * entity) moves whole: `pide` is the item entity that moved with it (the same entity before and after). */
+ typedef struct KilnItemsMoveChange {
+@@ -386,9 +407,11 @@ typedef struct KilnItemsMoveChange {
+ typedef struct KilnItemsMoveResult {
+     uint32_t size;          /* sizeof(KilnItemsMoveResult) of kiln.items */
+     int32_t status;         /* KILN_ITEMS_DONE (all moved), PARTIAL (only `done` of `requested` fit / were allowed),
+-                               NO_ROOM (nothing moved: no room, or nothing to move), NOT_ENOUGH (STACK: `count` is more
++                               NO_ROOM (nothing moved: no room, or nothing to move;
++                               CHECKED: the named slot cannot take the whole count), NOT_ENOUGH (STACK: `count` is more
+                                than the stack holds), NO_INVENTORY (an entity has no initialized InventorySetup),
+-                               SLOT_CHANGED (the slot is not one of `from`'s, or holds nothing), REFUSED (the game
++                               SLOT_CHANGED (the slot is not one of `from`'s, or holds nothing; CHECKED: a slot does
++                               not hold what its witness says), REFUSED (the game
+                                refused; an equipped slot without KILN_ITEMS_MOVE_EQUIPPED; a transfer rule or handler
+                                canceled it: `canceled`), UNAVAILABLE, DROPPED */
+     uint64_t ticket;
+@@ -528,7 +551,7 @@ typedef struct KilnItemsStatus2 {
+     uint64_t transfers_canceled; /* of them canceled by a rule or handler */
+     uint64_t moves_done;         /* move requests that moved something */
+     uint32_t names_found;        /* container_name lookups that found a name */
+-    uint32_t reserved;
++    uint32_t reserved;           /* KILN_ITEMS_HAS_* bits (KILN_ITEMS_HAS_CHECKED_MOVE); 0 from an older kiln.items */
+     char detail[160];            /* the reason when a part is off; NUL-terminated */
+ } KilnItemsStatus2;
+ 
+diff --git i/native/services/items/engine.cpp w/native/services/items/engine.cpp
+index 943ac295..b1ba5b35 100644
+--- i/native/services/items/engine.cpp
++++ w/native/services/items/engine.cpp
+@@ -901,8 +901,22 @@ void move_why(MoveOutcome* mo, int32_t status, const char* fmt, uint32_t a = 0,
+     std::snprintf(mo->why, sizeof mo->why, fmt, a, b);
+ }
+ 
++const Stack* checked_cell(const PageSet& pages, KilnSlotId slot) {
++    for (uint32_t i = 0; i < pages.n; ++i)
++        if (pages.p[i].entity == KILN_SLOT_INVENTORY(slot) && KILN_SLOT_INDEX(slot) < kSlotsPerPage)
++            return &pages.p[i].s[KILN_SLOT_INDEX(slot)];
++    return nullptr;
++}
++
++bool matches_witness(const Stack* cell, const KilnItemsSlotWitness& witness) {
++    if (!cell) return false;
++    if (is_empty(*cell)) return witness.item == 0 && witness.count == 0 && witness.pide == 0 && witness.stamp == 0;
++    return cell->item == witness.item && cell->count == witness.count && pide_of(*cell) == witness.pide &&
++           (!witness.pide || (witness.stamp && stamp_for(witness.pide, witness.item) == witness.stamp));
++}
++
+ uint32_t move_stack_impl(const Access& a, void* tx, KilnEntity from, uint64_t slot, KilnEntity to, uint32_t count,
+-                         uint64_t to_slot, bool allow_equipped, bool actionbar, MoveOutcome* mo) {
++                         uint64_t to_slot, bool allow_equipped, bool actionbar, MoveOutcome* mo, const MoveJob* checked = nullptr) {
+     *mo = MoveOutcome{};
+     if (!E.slot_transfer) return move_why(mo, KILN_ITEMS_UNAVAILABLE, "the game's slot transfer is not available"), 0;
+     std::vector<PageSet> sets(2);
+@@ -914,9 +928,10 @@ uint32_t move_stack_impl(const Access& a, void* tx, KilnEntity from, uint64_t sl
+     if (!read_pages_impl(a, to, &tp, &init_t) || !init_t)
+         return move_why(mo, KILN_ITEMS_NO_INVENTORY, "entity %u has no initialized inventory", to), 0;
+     const uint32_t inv = KILN_SLOT_INVENTORY(slot);
+-    const Stack* src = nullptr;
+-    for (uint32_t i = 0; i < fp.n && !src; ++i)
+-        if (fp.p[i].entity == inv && KILN_SLOT_INDEX(slot) < kSlotsPerPage) src = &fp.p[i].s[KILN_SLOT_INDEX(slot)];
++    const Stack* src = checked_cell(fp, slot);
++    if (checked && (!matches_witness(src, checked->source) ||
++                    (to_slot && !matches_witness(checked_cell(tp, to_slot), checked->destination))))
++        return move_why(mo, KILN_ITEMS_SLOT_CHANGED, "the selected source or destination stack changed"), 0;
+     if (!src) return move_why(mo, KILN_ITEMS_SLOT_CHANGED, "the slot (inventory %u) is not one of entity %u's slots", inv, from), 0;
+     if (is_empty(*src)) return move_why(mo, KILN_ITEMS_SLOT_CHANGED, "the slot holds nothing"), 0;
+     const Stack first = *src;
+@@ -930,6 +945,8 @@ uint32_t move_stack_impl(const Access& a, void* tx, KilnEntity from, uint64_t sl
+     if (!info) return move_why(mo, KILN_ITEMS_REFUSED, "item 0x%08x is not in the item registry", first.item), 0;
+     const uint32_t max_stack = rd<uint16_t>(info, E.item_max_stack);
+     const bool gear = pide_of(first) != 0 || (rd<uint32_t>(info, E.item_flags) & 2u) != 0;
++    if (checked && gear && !pide_of(first))
++        return move_why(mo, KILN_ITEMS_REFUSED, "the selected gear has no item identity"), 0;
+     if (!storage_accepts(to, first.item, gear, to_slot))
+         return move_why(mo, KILN_ITEMS_FILTERED, "the player storage filter refuses this stack"), 0;
+     const uint32_t want = count ? count : first.count;
+@@ -947,7 +964,7 @@ uint32_t move_stack_impl(const Access& a, void* tx, KilnEntity from, uint64_t sl
+         if (!cur || rd<uint32_t>(cur, 0) != first.item || rd<uint32_t>(cur, 4) == 0) break;
+         uint64_t dst = 0;
+         const char* refusal = "";
+-        const uint64_t named = placed_first ? 0 : to_slot;
++        const uint64_t named = checked || !placed_first ? to_slot : 0;
+         const DestKind where = choose_destination(tp.p, tp.cat, tp.n, first.item, max_stack, gear, rules, named, &dst, &refusal);
+         if (where == DestKind::Refused) {
+             if (moved == 0) {
+@@ -957,7 +974,7 @@ uint32_t move_stack_impl(const Access& a, void* tx, KilnEntity from, uint64_t sl
+             }
+             break;
+         }
+-        if (where != DestKind::Found) break;
++        if (where != DestKind::Found || (checked && to_slot && dst != to_slot)) break;
+         if (!storage_accepts(to, first.item, gear, dst)) break;
+         alignas(8) Result12 r[3] = {};
+         E.slot_transfer(&r[0], tx, dst, slot, whole ? 0 : 2);
+@@ -1002,7 +1019,9 @@ LedgerTotals fill_changes(KilnItemsMoveResult* res, const std::vector<PageSet>&
+     return t;
+ }
+ 
+-void run_move_impl(const Access& a, const KilnItemsMoveRequest& r, uint8_t* tx, KilnItemsMoveResult* res) {
++void run_move_impl(const Access& a, const MoveJob& job, uint8_t* tx, KilnItemsMoveResult* res) {
++    const auto& r = job.r;
++    const auto* checked = (r.flags & KILN_ITEMS_MOVE_CHECKED) ? &job : nullptr;
+     if (!storage_mutable(r.from) || !storage_mutable(r.to))
+         return move_fail(res, KILN_ITEMS_UNAVAILABLE, "player storage persistence is unavailable");
+     if ((r.from >= 1 && r.from <= 16 && !storage_actor(r.to, r.from)) ||
+@@ -1033,7 +1052,7 @@ void run_move_impl(const Access& a, const KilnItemsMoveRequest& r, uint8_t* tx,
+         MoveOutcome mo;
+         const uint32_t moved = move_stack_impl(a, tx, r.from, r.slot, r.to, r.count, r.to_slot,
+                                                (r.flags & KILN_ITEMS_MOVE_EQUIPPED) != 0,
+-                                               (r.flags & KILN_ITEMS_MOVE_ACTIONBAR) != 0, &mo);
++                                               (r.flags & KILN_ITEMS_MOVE_ACTIONBAR) != 0, &mo, checked);
+         res->status = mo.status;
+         res->game_error = mo.error;
+         std::snprintf(res->message, sizeof res->message, "%s", mo.why);
+@@ -1083,6 +1102,18 @@ void run_move_impl(const Access& a, const KilnItemsMoveRequest& r, uint8_t* tx,
+                               "rolled back: %u item(s) left the slot without arriving in entity %u", totals.lost, r.to);
+         }
+     }
++    if (checked && (res->status == KILN_ITEMS_DONE || res->status == KILN_ITEMS_PARTIAL)) {
++        // An engine transfer returning a different landing or item is never safe to report as a checked move.
++        bool wrong = landed.empty();
++        for (const auto& c : landed)
++            wrong |= c.from_slot != r.slot || c.item != job.source.item || c.pide != job.source.pide ||
++                     (r.to_slot && c.to_slot != r.to_slot);
++        if (wrong) move_fail(res, KILN_ITEMS_REFUSED, "the exact move would not land as requested");
++        // All of it went where it should, but the named slot had room for only part of the count: NoRoom, like a
++        // named slot that has none (the move is rolled back below, so nothing moves).
++        else if (r.to_slot && res->done != res->requested)
++            move_fail(res, KILN_ITEMS_NO_ROOM, "the named slot has room for %u of the %u", res->done, res->requested);
++    }
+     for (const Change& c : landed) {
+         if (!storage_accepts(r.to, c.item, c.pide != 0, c.to_slot)) {
+             res->status = KILN_ITEMS_FILTERED;
+@@ -1426,7 +1457,7 @@ bool access_from_tx(void* tx, Access* a) {
+ 
+ bool run_move(const Access& a, const MoveJob& job, uint8_t* tx, KilnItemsMoveResult* res, unsigned long* code) {
+     __try {
+-        run_move_impl(a, job.r, tx, res);
++        run_move_impl(a, job, tx, res);
+         return true;
+     } __except (*code = GetExceptionCode(), EXCEPTION_EXECUTE_HANDLER) {
+         xfer_mod_end();
+diff --git i/native/services/items/engine.h w/native/services/items/engine.h
+index 431bcbd8..30429624 100644
+--- i/native/services/items/engine.h
++++ w/native/services/items/engine.h
+@@ -366,6 +366,7 @@ bool access_from_tx_reads(void* tx, Access* a);
+ // a dry run), and fills the result including the ledger. Guarded: false on a fault.
+ struct MoveJob {
+     KilnItemsMoveRequest r{};
++    KilnItemsSlotWitness source{}, destination{};
+ };
+ bool run_move(const Access& a, const MoveJob& job, uint8_t* tx, KilnItemsMoveResult* res, unsigned long* code);
+ 
+diff --git i/native/services/items/items.cpp w/native/services/items/items.cpp
+index 78d6dca9..5b00d721 100644
+--- i/native/services/items/items.cpp
++++ w/native/services/items/items.cpp
+@@ -69,6 +69,11 @@ static_assert(sizeof(KilnItemsFuelResult) == 720 && offsetof(KilnItemsFuelResult
+               offsetof(KilnItemsFuelResult, message) == 560);
+ 
+ static_assert(sizeof(KilnItemsMoveRequest) == 40 && offsetof(KilnItemsMoveRequest, slot) == 24);
++// checked moves (0.2.0-dev.32): the 40-byte request, then the source and destination witnesses (Kiln.Items' MoveRequest)
++static_assert(sizeof(KilnItemsSlotWitness) == 16 && offsetof(KilnItemsSlotWitness, pide) == 8 &&
++              sizeof(KilnItemsCheckedMoveRequest) == 72 && offsetof(KilnItemsCheckedMoveRequest, source) == 40 &&
++              offsetof(KilnItemsCheckedMoveRequest, destination) == 56);
++static_assert(KILN_ITEMS_MOVE_CHECKED == 0x10u && KILN_ITEMS_HAS_CHECKED_MOVE == 0x01u);
+ static_assert(sizeof(KilnItemsMoveChange) == 32);
+ static_assert(sizeof(KilnItemsMoveResult) == 736 && offsetof(KilnItemsMoveResult, changes) == 64 &&
+               offsetof(KilnItemsMoveResult, message) == 576);
+@@ -1375,7 +1380,7 @@ KilnResult KILN_CALL t_fuel_keep_end(uint64_t handle) {
+ KilnResult KILN_CALL t_move(KilnOwner owner, const KilnItemsMoveRequest* r, KilnItemsMoveDoneFn done, void* user,
+                             uint64_t* out_ticket) {
+     constexpr uint32_t kAllowed = KILN_ITEMS_MOVE_DRY_RUN | KILN_ITEMS_MOVE_EQUIPPED | KILN_ITEMS_MOVE_ACTIONBAR |
+-                                  KILN_ITEMS_MOVE_SILENT;
++                                  KILN_ITEMS_MOVE_SILENT | KILN_ITEMS_MOVE_CHECKED;
+     if (!r || r->size < sizeof(KilnItemsMoveRequest) || r->from == 0 || r->to == 0 || r->from == r->to ||
+         r->kind > KILN_MOVE_ALL || (r->flags & ~kAllowed))
+         return KILN_ERR_INVALID_ARGUMENT;
+@@ -1395,6 +1400,21 @@ KilnResult KILN_CALL t_move(KilnOwner owner, const KilnItemsMoveRequest* r, Kiln
+     MoveRequest q{};
+     q.ticket = g_next_ticket.fetch_add(1);
+     q.owner = owner;
++    if (r->flags & KILN_ITEMS_MOVE_CHECKED) {
++        if (r->kind != KILN_MOVE_STACK || r->size < sizeof(KilnItemsCheckedMoveRequest))
++            return KILN_ERR_INVALID_ARGUMENT;
++        const auto& checked = *reinterpret_cast<const KilnItemsCheckedMoveRequest*>(r);
++        auto valid = [](const KilnItemsSlotWitness& w) {
++            return w.item && w.count && ((w.pide == 0) == (w.stamp == 0)) && w.pide != 0xffffffffu;
++        };
++        if (!valid(checked.source)) return KILN_ERR_INVALID_ARGUMENT;
++        const auto& d = checked.destination;
++        if (d.item || d.count || d.pide || d.stamp) {
++            if (!r->to_slot || !valid(d)) return KILN_ERR_INVALID_ARGUMENT;
++        }
++        q.job.source = checked.source;
++        q.job.destination = checked.destination;
++    }
+     q.job.r = *r;
+     q.job.r.size = sizeof(KilnItemsMoveRequest);
+     q.submitted = g_step.load();
+@@ -1442,6 +1462,7 @@ KilnResult KILN_CALL t_status2(KilnItemsStatus2* out) {
+     out->moves = E.move_ok && g_program.load() == KILN_ITEMS_PROGRAM_RUNNING;
+     out->names = E.names_ok && E.read_ok;
+     xfer_status(out);
++    out->reserved = KILN_ITEMS_HAS_CHECKED_MOVE;
+     out->moves_done = g_moves_done.load();
+     out->names_found = names_found();
+     if (!out->detail[0]) {
+diff --git i/native/services/items/tests/move_test.cpp w/native/services/items/tests/move_test.cpp
+index 6cf5d83b..711b0345 100644
+--- i/native/services/items/tests/move_test.cpp
++++ w/native/services/items/tests/move_test.cpp
+@@ -2285,9 +2285,118 @@ void storage_guard_test() {
+     storage_guards.store(nullptr);
+ }
+ 
++void checked_move_test() {
++    E.tx_ctor = &fake_tx_ctor;
++    E.tx_init = &fake_tx_init;
++    E.commit = &fake_tx_noop;
++    E.rollback = &fake_tx_rollback;
++    E.free_arrays = &fake_tx_noop;
++    E.instances_ok = true;
++    stamps().reset();
++    reset_world();
++    FakeTx tx;
++    Access a;
++    check(access_from_tx(&tx, &a), "checked moves: usable transaction");
++    MoveJob job{};
++    job.r.kind = KILN_MOVE_STACK;
++    job.r.flags = KILN_ITEMS_MOVE_CHECKED;
++    job.r.from = A;
++    job.r.to = B;
++    job.r.slot = KILN_SLOT_ID(A, 0);
++    job.r.to_slot = KILN_SLOT_ID(B, 5);
++    job.r.count = 2;
++    job.source = {WOOD, 7, 0, 0};
++    auto run = [&] {
++        unsigned long code = 0;
++        KilnItemsMoveResult result{};
++        check(run_move(a, job, reinterpret_cast<uint8_t*>(&tx), &result, &code),
++              "checked moves: simulation returned");
++        return result;
++    };
++    auto refused = [&](int status, const char* reason) {
++        const auto before = g_comps;
++        const auto r = run();
++        check(r.status == status && r.done == 0 && before == g_comps, reason);
++    };
++
++    put(A, 0, IRON, 7);
++    refused(KILN_ITEMS_SLOT_CHANGED, "checked moves: replacing selected type leaves both owners untouched");
++    put(A, 0, WOOD, 6);
++    refused(KILN_ITEMS_SLOT_CHANGED, "checked moves: changed source count");
++    put(A, 0, WOOD, 7);
++    put(B, 5, IRON, 7);
++    refused(KILN_ITEMS_SLOT_CHANGED, "checked moves: changed destination leaves both owners untouched");
++    job.destination = {IRON, 7, 0, 0};
++    refused(KILN_ITEMS_NO_ROOM, "checked moves: occupied destination cannot fall back to another free slot");
++    put(B, 5, WOOD, 249);
++    job.destination = {WOOD, 249, 0, 0};
++    // review: a named slot with room for only part of the count is NoRoom, as an occupied or a full one, not Refused
++    refused(KILN_ITEMS_NO_ROOM, "checked moves: partial destination cannot spill into another slot (NoRoom, rolled back)");
++    put(B, 5, WOOD, 250);
++    job.destination = {WOOD, 250, 0, 0};
++    refused(KILN_ITEMS_NO_ROOM, "checked moves: a full destination is NoRoom and nothing spills");
++    put(B, 5, IRON, 248);
++    job.destination = {WOOD, 248, 0, 0};
++    refused(KILN_ITEMS_SLOT_CHANGED, "checked moves: a destination witness of another item (same count) is SlotChanged");
++    put(B, 5, WOOD, 248);
++    job.destination = {WOOD, 248, 0, 0};
++    job.r.flags = KILN_ITEMS_MOVE_CHECKED | KILN_ITEMS_MOVE_DRY_RUN;
++    {
++        const auto before = g_comps;
++        const auto r = run();
++        check(r.status == KILN_ITEMS_DONE && r.done == 2 && before == g_comps,
++              "checked moves: a dry run says what would move and changes nothing");
++    }
++    job.r.flags = KILN_ITEMS_MOVE_CHECKED;
++    auto result = run();
++    check(result.status == KILN_ITEMS_DONE && result.done == 2 && count_at(B, 5) == 250 && count_at(A, 0) == 5,
++          "checked moves: requested amount merges at exactly the chosen slot");
++    // the same request again (a duplicate queued behind the first): the source no longer holds what it witnessed
++    refused(KILN_ITEMS_SLOT_CHANGED, "checked moves: a duplicate request commits once, the second is SlotChanged");
++
++    // no destination named: the source is checked, Kiln chooses where it goes, and a part may move
++    reset_world();
++    put(A, 0, WOOD, 7);
++    put(B, 0, IRON, 1);
++    job.source = {WOOD, 7, 0, 0};
++    job.destination = {};
++    job.r.to_slot = 0;
++    job.r.count = 3;
++    result = run();
++    check(result.status == KILN_ITEMS_DONE && result.done == 3 && count_at(A, 0) == 4 && total(WOOD, {B, B2}) == 3 &&
++          item_at(B, 0) == IRON && result.changes[0].from_slot == KILN_SLOT_ID(A, 0),
++          "checked moves: without a destination Kiln chooses the slot; only the checked source gives");
++    job.r.to_slot = KILN_SLOT_ID(B, 5);
++
++    reset_world();
++    put(A, 0, SWORD, 1, 3077);
++    job.source = {SWORD, 1, 3078, stamp_for(3078, SWORD)};
++    job.destination = {};
++    job.r.count = 1;
++    refused(KILN_ITEMS_SLOT_CHANGED, "checked moves: same type, different gear entity");
++    const uint32_t stamp = stamp_for(3077, SWORD);
++    job.source = {SWORD, 1, 3077, stamp + 1};
++    refused(KILN_ITEMS_SLOT_CHANGED, "checked moves: same gear entity id with a different generation");
++    job.source.stamp = stamp;
++    result = run();
++    check(result.status == KILN_ITEMS_DONE && result.done == 1 && pide_at(B, 5) == 3077 &&
++          result.changes[0].reserved == stamp,
++          "checked moves: exact gear entity and stamp arrive at the specified slot");
++    refused(KILN_ITEMS_SLOT_CHANGED, "checked moves: the same gear request again finds the slot empty (once only)");
++
++    // gear onto a named slot that holds something: it never merges or swaps
++    reset_world();
++    put(A, 0, SWORD, 1, 3077);
++    put(B, 5, IRON, 1);
++    job.destination = {IRON, 1, 0, 0};
++    refused(KILN_ITEMS_NO_ROOM, "checked moves: gear onto an occupied named slot is NoRoom and stays where it was");
++    check(pide_at(A, 0) == 3077 && item_at(B, 5) == IRON, "checked moves: the sword and the iron are where they were");
++}
++
+ int main(int argc, char** argv) {
+     setup_engine();
+     const std::string mode = argc > 1 ? argv[1] : "all";
++    if (mode == "checked") { checked_move_test(); return failures ? EXIT_FAILURE : EXIT_SUCCESS; }
+     if (mode == "storage") { storage_guard_test(); return failures ? EXIT_FAILURE : EXIT_SUCCESS; }
+     if (mode == "give-equip") { give_equip_test(); return failures ? EXIT_FAILURE : EXIT_SUCCESS; }
+     if (mode == "review") {
+@@ -2325,6 +2434,8 @@ int main(int argc, char** argv) {
+         std::printf("items move test (%s): %d failure(s)\n", mode.c_str(), failures);
+         return failures ? EXIT_FAILURE : EXIT_SUCCESS;
+     }
++    checked_move_test();
++    setup_engine();
+     logic_tests();
+     issue109_logic();
+     setup_engine();
