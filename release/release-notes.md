@@ -7,4 +7,4 @@
 
 **Download** `kiln-storage-terminal-0.5.1.zip` and import it into the Kiln Launcher. This release needs **Kiln 0.2.0-dev.31.22**. The host and joining players need the same mod version.
 
-**Hosting** · On stock Kiln dev.31.22, use the Flamebound Ledger host setup from the release to enable individual drag-and-drop transfers in solo, locally hosted, and dedicated games. Close the hosting game or server first. The installer checks the exact Kiln build and keeps originals for rollback. Binding, Ledger Pages, Quick stack, and Take all work without it. [Host setup instructions](https://github.com/frostdev-ops/kiln-storage-terminal/blob/main/host-update/HOST-SETUP.md)
+**Hosting** · On stock Kiln dev.31.22, use `flamebound-ledger-host-setup-0.5.1.zip` from this release to enable individual drag-and-drop transfers in solo, locally hosted, and dedicated games. Close the hosting game or server first. The installer checks the exact Kiln build and keeps originals for rollback. Binding, Ledger Pages, Quick stack, and Take all work without it. [Host setup instructions](https://github.com/frostdev-ops/kiln-storage-terminal/blob/main/host-update/HOST-SETUP.md)
