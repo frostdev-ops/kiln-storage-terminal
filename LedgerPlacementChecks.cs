@@ -483,6 +483,69 @@ public sealed class LedgerPlacementChecks
         catch (KilnUnavailableException e) { throw new InvalidOperationException(e.Message, e); }
     }
 
+    // The upgrade from 0.5.0: run PlaceBindAndSave with the 0.5.0 lab build, then this with this build. Its bindings were
+    // saved without a Paid field: they read as free, unbinding one returns no page, and the wood that fixture put in the
+    // ledger's own slot comes back with Take back. The binding is put back (free) so a later pass finds the fixture.
+    [KilnTest(TimeoutSeconds = 90)]
+    public async Task BindingsFromBeforePagesStayFree(TestContext test)
+    {
+        try
+        {
+            if (!WorldData.TryGet<Fixture>(FixtureKey, out var fixture)) Assert.Skip("Run PlaceBindAndSave and restart the lab first.");
+            var saved = fixture!;
+            var page = LedgerCirculation.PageItem();
+            Assert.True(page is not null, "The Ledger Page item is not in the item registry.");
+            EntityId ledger = default;
+            await test.Until(() =>
+            {
+                ledger = Spawn.Find(saved.Template, saved.At, 0.5, 2).SingleOrDefault();
+                return !ledger.IsNone && Items.Read(ledger) is { Initialized: true } &&
+                    LedgerCirculation.ReadBindings(Spawn.Inspect(ledger)!) is { Chests.Count: 2 };
+            }, TimeSpan.FromSeconds(15), "the saved ledger with two bindings");
+            LedgerCirculation.LedgerBindings Bindings() => LedgerCirculation.ReadBindings(Spawn.Inspect(ledger)!)!;
+            LedgerPages.Custody Custody() => LedgerCirculation.ReadCustody(ledger, page!, Bindings())!.Value;
+            var links = Bindings().Chests.ToList();
+            Assert.True(links.All(link => !link.Paid) && LedgerPages.PaidCount(Bindings()) == 0,
+                "Bindings saved before Ledger Pages must read as free.");
+            var before = Custody();
+            test.Log.Info($"upgrade: {links.Count} free bindings, ledger holds {before.Held} pages and {before.Stored} other stacks");
+            Assert.True(before.Held == 0 && before.Spare == 0, $"The ledger holds {before.Held} pages before any were made.");
+
+            var chest = EntityData.Entities.FirstOrDefault(entity =>
+                EntityData.TryGet<LedgerCirculation.ChestMark>(entity, LedgerCirculation.ChestKey, out var mark) && mark.Id == links[0].Id);
+            Assert.True(!chest.IsNone, "The first bound chest is missing.");
+            var guest = await Spawn.Entity("1_Player", new WorldPosition(saved.At.X - 1, saved.At.Y, saved.At.Z - 1),
+                options: new() { Flags = SpawnFlags.Transient });
+            Assert.True(!guest.IsNone, "The stand-in character could not be spawned");
+            try
+            {
+                var payer = new LedgerCirculation.PagePayer(guest, page!);
+                await test.Until(() => payer.Backpack() is { Length: > 0 }, TimeSpan.FromSeconds(10), "the stand-in's backpack");
+                int Carried() => LedgerPages.Carried(payer.Backpack()!, page!.Id);
+
+                var freed = await LedgerCirculation.LabUnbind(guest, page!, Spawn.Inspect(ledger)!, links[0].Id);
+                Assert.True(freed.Status == StockStatus.Unbound && freed.Refund == PageRefund.Free && Carried() == 0 &&
+                    Custody().Held == 0 && Bindings().Chests.Count == 1,
+                    $"Unbinding a 0.5.0 binding gave {freed.Status}/{freed.Refund}, {Carried()} carried, {Custody().Held} held.");
+                Assert.True(LedgerCirculation.Bind(Spawn.Inspect(ledger)!, Spawn.Inspect(chest)!) == StockStatus.Bound &&
+                    Bindings().Chests.Count == 2 && Bindings().Chests.All(link => !link.Paid), "The fixture binding could not be restored.");
+
+                if (before.Stored > 0)
+                {
+                    long WoodCarried() => payer.Backpack()!.Where(slot => slot.Item == Wood).Sum(slot => (long)slot.Count);
+                    var back = await LedgerCirculation.LabTakeBack(guest, page!, Spawn.Inspect(ledger)!);
+                    Assert.True(back.Status == StockStatus.Moved && back.Moved > 0 && Custody().Stored == 0 && WoodCarried() == back.Moved &&
+                        Carried() == 0, $"Take back of the old ledger items gave {back.Status}, moved {back.Moved}, {Custody().Stored} left.");
+                }
+            }
+            finally
+            {
+                if (!Spawn.Destroy(guest)) test.Log.Warn("The stand-in character had already gone.");
+            }
+        }
+        catch (KilnUnavailableException e) { throw new InvalidOperationException(e.Message, e); }
+    }
+
     private static async Task<bool> NativeInteraction(TestContext test, EntityId guest, EntityId chest)
     {
         const string component = "InteractionOfferRuntime";
