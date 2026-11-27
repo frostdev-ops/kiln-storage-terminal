@@ -6,13 +6,22 @@ A placeable storage ledger for Enshrouded. Embervale’s crafters set amber into
 
 ## Craft and bind
 
-1. Craft the **Flamebound Ledger** at a Workbench with **12 Flintstone, 6 Metal Scraps, and 2 Amber**. Place it within a Flame Altar base.
-2. Use **Read** on the ledger. Select **Find chests** to preview unbound ordinary and magic chests in reach. Bind one chest or use **Bind all shown**. The ledger reaches chests within **6 m** and keeps up to **32 bindings**.
-3. To extend its reach, craft a **Flame Relay** at a Workbench with **4 Flintstone, 2 Metal Scraps, and 1 Amber**. Place it within **12 m** of the ledger or a connected relay. Each connected relay reaches chests within **6 m** of itself. Every hop and chest must be in the same Flame Altar base. Distances are measured in three dimensions.
-4. Read the ledger to see a single searchable, scrolling inventory with game item icons and combined counts. **Quick stack** deposits matching backpack stacks into the chosen chest. **Take all** moves what fits from that chest to the backpack after confirmation. Both actions use the game’s inventory transactions.
-5. If a chest loses its path to the ledger, its items disappear from the combined inventory and its binding reads **Out of reach**. Reconnect a relay path to restore access or choose **Unbind** to remove the saved link. **Refresh** updates counts and reach.
+1. Craft the **Flamebound Ledger** at a Carpenter’s Workbench with **6 Paper, 4 Leather, 2 Bronze Bars, and 2 Amber**. Place it within a Flame Altar base.
+2. Craft **Ledger Pages** at a Carpenter’s Workbench, each from **1 Paper and 1 Wax**. Binding a chest uses one page from your backpack.
+3. Use **Read** on the ledger. Select **Find chests** to preview unbound ordinary and magic chests in reach. Bind one chest or use **Bind all shown**. The ledger reaches chests within **6 m** and keeps up to **32 bindings**.
+4. To extend its reach, craft a **Flame Relay** at a Workbench with **2 Copper Bars, 2 Amber, and 1 Wax**. Place it within **12 m** of the ledger or a connected relay. Each connected relay reaches chests within **6 m** of itself. Every hop and chest must be in the same Flame Altar base. Distances are measured in three dimensions.
+5. Read the ledger to see a single searchable, scrolling inventory with game item icons and combined counts. **Quick stack** deposits matching backpack stacks into the chosen chest. **Take all** moves what fits from that chest to the backpack after confirmation. Both actions use the game’s inventory transactions.
+6. If a chest loses its path to the ledger, its items disappear from the combined inventory and its binding reads **Out of reach**. Reconnect a relay path to restore access or choose **Unbind** to remove the saved link. **Refresh** updates counts and reach.
 
-Inventory access is required to read the ledger or move items. Base-edit permission is required to bind or unbind. Where altar zones overlap, the mod uses the base the game reports. The new version retains existing ledger items and chest bindings. Chests previously bound outside the new 6 m reach need a relay path.
+## Ledger Pages
+
+Each bound chest keeps one Ledger Page inside the ledger. The chest panel shows how many pages you carry. **Bind all** binds as many chests as you have pages for, in the order shown, and says how many it skipped. **Unbind** returns the chest’s page to your backpack. If your backpack has no room for it, the ledger refuses to unbind until you make room.
+
+Chests bound before version 0.5.1 stay bound for free. They are marked **Bound before Ledger Pages**, and unbinding them returns no page.
+
+A page that could not be returned stays in the ledger as a spare. If the server stops between taking a page and saving its binding, the page also stays as a spare. Spare pages pay for your next bindings. **Take back** returns spare pages and any other items the ledger’s own slot kept from older versions. The game does not let you pick up a ledger while it holds pages, so unbind its chests or take the pages back first.
+
+Inventory access is required to read the ledger or move items. Base-edit permission is required to bind, unbind, or take items back from the ledger. Where altar zones overlap, the mod uses the base the game reports. The new version retains existing ledger items and chest bindings. Chests previously bound outside the new 6 m reach need a relay path.
 
 ## Inventory and controls
 
@@ -34,19 +43,19 @@ The ledger and relay share carved limestone, bronze, and amber. Both models and 
 
 - `art/flamebound-ledger.blend` and `art/flame-relay.blend` contain the editable models, materials, and render scenes.
 - `assets/models/` and `assets/icons/` contain the runtime source assets.
-- `blender -b -t 4 --python art/build_ledger.py` and `blender -b -t 4 --python art/build_relay.py` regenerate the assets.
+- `blender -b -t 4 --python art/build_ledger.py` and `blender -b -t 4 --python art/build_relay.py` regenerate the assets. `blender -b -t 4 --python art/build_ledger_page.py` renders the Ledger Page icon.
 
 ## Install
 
-The release targets **Kiln 0.2.0-dev.31.21**. Import and enable the same release of the mod on the host and all clients, then restart the session. The Kiln launcher cooks the original models and textures locally. [Kiln runtime](https://github.com/frostdev-ops/kiln/releases/tag/v0.2.0-dev.31.21) · [Flamebound Ledger releases](https://github.com/frostdev-ops/kiln-storage-terminal/releases)
+The release targets **Kiln 0.2.0-dev.31.22**. Import and enable the same release of the mod on the host and all clients, then restart the session. The Kiln launcher cooks the original models and textures locally. [Kiln runtime](https://github.com/frostdev-ops/kiln/releases/tag/v0.2.0-dev.31.22) · [Flamebound Ledger releases](https://github.com/frostdev-ops/kiln-storage-terminal/releases)
 
-Individual drag, quick-move, split, and controller transfers use Kiln’s checked inventory service on the host. On stock dev.31.21, use the separate **host setup** for solo, locally hosted, or dedicated games. Run it with the game or server closed. It checks both DLL hashes, keeps the originals for rollback, and installs the mod. Joining players only need the standard mod ZIP. [Installation and rollback](host-update/HOST-SETUP.md)
+Individual drag, quick-move, split, and controller transfers use Kiln’s checked inventory service on the host. On stock dev.31.22, use the separate **host setup** for solo, locally hosted, or dedicated games. Run it with the game or server closed. It checks both DLL hashes, keeps the originals for rollback, and installs the mod. Joining players only need the standard mod ZIP. [Installation and rollback](host-update/HOST-SETUP.md)
 
-The host checks that the selected item, quantity, and gear instance still match when the move executes. If a slot changed while you dragged, it refuses the transfer. Quick stack and Take all use the stock Kiln inventory service.
+The host checks that the selected item, quantity, and gear instance still match when the move executes. If a slot changed while you dragged, it refuses the transfer. Quick stack, Take all, binding, and Ledger Pages use the stock Kiln inventory service.
 
 ## Build from source
 
-Use .NET 10 and the dev.31.21 Kiln CLI to build from source. The NuGet source is pinned to the matching MDK.
+Use .NET 10 and the dev.31.22 Kiln CLI to build from source. The NuGet source is pinned to the matching MDK.
 
 The packaged relay shader uses Kiln’s advanced particle hooks. When custom shaders are disabled, Kiln uses the same soft motes on a straight path. After editing `shaders/relay-drift.hlsl`, regenerate its packaged hook with `kiln-vfxcook shader build --mod .`.
 
@@ -58,6 +67,6 @@ kiln lint .
 kiln pack -c Release -o dist/
 ```
 
-The dedicated lab verified bindings after restart, transfers through two relays, and checked target slots. The particle shader was validated and rendered offscreen with the game’s shaders. The revised particles were also tested in the game before the visibility toggle was added.
+The dedicated lab verified bindings after restart, transfers through two relays, and checked target slots. For 0.5.1 it also moved real Ledger Pages between a character’s backpack and the ledger, including a full backpack, too few pages, and a restart. The particle shader was validated and rendered offscreen with the game’s shaders. The revised particles were also tested in the game before the visibility toggle was added.
 
 Flamebound Ledger is an unofficial mod for Enshrouded. Source and original mod assets are released under the [MIT license](LICENSE).

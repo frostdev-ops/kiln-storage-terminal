@@ -4,9 +4,10 @@ The crafters of Embervale set amber over a banked flame so the hearth could reme
 
 [b]Craft and connect[/b]
 [list]
-[*]Craft a [b]Flamebound Ledger[/b] at a Workbench with 12 Flintstone, 6 Metal Scraps, and 2 Amber. Place it inside a Flame Altar base and interact with [b]Read[/b].
-[*]Use [b]Find chests[/b] to bind ordinary and magic chests within 6 m of the ledger or a connected relay. The ledger supports up to 32 bound chests.
-[*]Craft a [b]Flame Relay[/b] with 4 Flintstone, 2 Metal Scraps, and 1 Amber. Place each relay within 12 m of the ledger or another connected relay in the same base. Chain relays to reach distant chests.
+[*]Craft a [b]Flamebound Ledger[/b] at a Carpenter’s Workbench with 6 Paper, 4 Leather, 2 Bronze Bars, and 2 Amber. Place it inside a Flame Altar base and interact with [b]Read[/b].
+[*]Craft [b]Ledger Pages[/b] at a Carpenter’s Workbench from 1 Paper and 1 Wax each. Binding a chest uses one page. Unbinding returns it to your backpack.
+[*]Use [b]Find chests[/b] to bind ordinary and magic chests within 6 m of the ledger or a connected relay. [b]Bind all[/b] binds as many as your pages allow, in the order shown. The ledger supports up to 32 bound chests.
+[*]Craft a [b]Flame Relay[/b] at a Workbench with 2 Copper Bars, 2 Amber, and 1 Wax. Place each relay within 12 m of the ledger or another connected relay in the same base. Chain relays to reach distant chests.
 [*]Use [b]Show range[/b] to see local reach. Amber motes follow active links into the relay crystals and the ledger. [b]Hide particles[/b] saves a personal preference in your Kiln profile.
 [/list]
 
@@ -21,12 +22,12 @@ The crafters of Embervale set amber over a banked flame so the hearth could reme
 
 [b]Install[/b]
 [list=1]
-[*]Install [url=https://www.nexusmods.com/enshrouded/mods/301]Kiln[/url] [url=https://github.com/frostdev-ops/kiln/releases/tag/v0.2.0-dev.31.21]0.2.0-dev.31.21[/url].
+[*]Install [url=https://www.nexusmods.com/enshrouded/mods/301]Kiln[/url] [url=https://github.com/frostdev-ops/kiln/releases/tag/v0.2.0-dev.31.22]0.2.0-dev.31.22[/url].
 [*]Import the main ZIP into the Kiln Launcher, enable it in your profile, and start the game through Kiln. On a standalone dedicated server, extract the ZIP into kiln/mods so it contains kiln-storage-terminal/kiln.mod.json. The host and everyone who joins need the same Ledger version.
-[*]For solo, locally hosted, or dedicated worlds, install the separate [url=https://github.com/frostdev-ops/kiln-storage-terminal/releases/latest]host setup[/url] on dev.31.21 to enable individual transfers. Close the game or stop the server first. Joining players only need the main ZIP. Browsing, binding, Quick stack, and Take all are available with stock Kiln.
+[*]For solo, locally hosted, or dedicated worlds, install the separate [url=https://github.com/frostdev-ops/kiln-storage-terminal/releases/latest]host setup[/url] on dev.31.22 to enable individual transfers. Close the game or stop the server first. Joining players only need the main ZIP. Browsing, binding, Ledger Pages, Quick stack, and Take all are available with stock Kiln.
 [/list]
 
-Inventory access is required to browse or move items. Base-edit permission is required to bind or unbind chests. If a relay breaks, the ledger remembers affected bindings and restores their contents when the route returns.
+Inventory access is required to browse or move items. Base-edit permission is required to bind or unbind chests. If a relay breaks, the ledger remembers affected bindings and restores their contents when the route returns. Chests bound before 0.5.1 stay bound for free and return no page when unbound. The ledger keeps the pages for its bound chests, so the game will not let you pick it up until you unbind them or use [b]Take back[/b] for spare pages.
 
 [url=https://github.com/frostdev-ops/kiln-storage-terminal]Source and MIT license[/url] · [url=https://github.com/frostdev-ops/kiln-storage-terminal/blob/main/host-update/HOST-SETUP.md]Host setup and rollback[/url]
 
