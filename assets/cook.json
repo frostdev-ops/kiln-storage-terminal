@@ -1,0 +1,24 @@
+{
+  "format": 1,
+  "tool": "modelcook",
+  "out": "cooked",
+  "steps": [
+    {
+      "op": "model",
+      "gltf": "models/flamebound-ledger.glb",
+      "mode": "new",
+      "materials": "gltf",
+      "name": "assets/models/flamebound-ledger",
+      "stem": "flamebound-ledger"
+    },
+    {
+      "op": "model",
+      "gltf": "models/flame-relay.glb",
+      "mode": "new",
+      "materials": "gltf",
+      "name": "assets/models/flame-relay",
+      "stem": "flame-relay"
+    }
+  ],
+  "mod": "kiln-storage-terminal"
+}

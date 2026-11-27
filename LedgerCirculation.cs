@@ -1,0 +1,441 @@
+using System.Text;
+using Kiln;
+
+namespace KilnStorageTerminal;
+
+internal sealed partial class LedgerCirculation
+{
+    internal const string LedgerTemplate = "kiln-storage-terminal.flamebound-ledger.prop";
+    internal const string LedgerItem = "kiln-storage-terminal.flamebound-ledger";
+    internal const string BindingsKey = "flamebound-ledger.bindings";
+    internal const string ChestKey = "flamebound-ledger.chest";
+
+    // Placed storage chest templates in the game catalog, including two legacy wooden chests.
+    // Base crafting stock also includes refilling fruit trees, so membership alone is insufficient.
+    private static readonly Dictionary<Guid, string> ChestTemplates = new()
+    {
+        [new("669facd1-dc9a-41ab-8fa5-6b9f98c6a382")] = "Tiny Chest",
+        [new("65baa890-022a-454b-9cb7-b92cb8c06cd4")] = "Small Chest",
+        [new("b0dd7d8a-1e69-4518-b52f-e94cfa769ebc")] = "Medium Chest",
+        [new("d47db835-fe54-44fd-b5b3-d6c340673c41")] = "Wooden Chest",
+        [new("bdebd6a9-9e59-4c65-b056-ad0070db97dc")] = "Large Chest",
+        [new("fae7a62e-bc70-4d64-b55a-8d222c152f3a")] = "Huge Chest",
+        [new("0c667e7e-0fbd-4cb9-b58d-c3a20df7eaec")] = "Silver Chest",
+        [new("6649c0b7-d515-499e-9f16-a86f7ceb5e17")] = "Small Wooden Chest",
+        [new("830be430-bb68-49b4-86d1-e546a25c99ac")] = "Large Wooden Chest",
+        [new("955ba32f-08ea-414d-bd98-ac75990aef04")] = "Small Magic Chest",
+        [new("35258d2b-393e-4d04-9392-bd990be5ae61")] = "Medium Magic Chest",
+        [new("439225f1-191d-415c-a335-013419b202e7")] = "Large Magic Chest",
+        [new("bc9da485-1665-46fa-aa45-c40911719925")] = "Huge Magic Chest",
+        [new("bc834cbd-58f1-494a-97fb-0dc0248eb738")] = "Enormous Magic Chest",
+    };
+
+    internal sealed record ChestMark(Guid Id, long? SpawnTime, WorldPosition? Position = null);
+    internal sealed record ChestBinding(Guid Id, Guid Template, string Name);
+    internal sealed record LedgerBindings(long? SpawnTime, List<ChestBinding> Chests, WorldPosition? Position = null);
+    private sealed record Witness(EntityId Entity, Guid Template, long? SpawnTime, WorldPosition Position, EntityRef Reference);
+    private sealed class Visit
+    {
+        public required uint PlayerHandle { get; init; }
+        public required Witness Ledger { get; init; }
+        public Guid Token { get; } = Guid.NewGuid();
+        public bool AtLedger = true;
+        public uint? LastNumber;
+        public uint? LastRangeNumber;
+        public (uint Number, BaseId Base)? Survey;
+        public long NextRange;
+        public long NextRead;
+        public long NextChange;
+        public Witness[] Candidates = [];
+    }
+
+    private readonly Dictionary<EntityId, Visit> _visits = new();
+    private readonly Dictionary<(EntityId Entity, uint Handle), Visit> _moving = [];
+
+    internal static bool IsStorageChest(Guid template) => ChestTemplates.ContainsKey(template);
+    internal static bool IsLedger(EntityInfo info) =>
+        string.Equals(info.TemplateName, LedgerTemplate, StringComparison.OrdinalIgnoreCase);
+
+    internal LedgerOpened? Observe(EntityId who, EntityId host)
+    {
+        if (!who.IsPlayer || !Players.Available || !Spawn.Available ||
+            Players.Find(who) is not { InGame: true } player) return null;
+
+        _visits.TryGetValue(who, out var previous);
+        if (previous is not null)
+        {
+            previous.AtLedger = false;
+            previous.Candidates = [];
+        }
+        if (Spawn.Inspect(host) is not { Template: { } template } info || !IsLedger(info)) return null;
+
+        var reference = Capabilities.Is("identity.entities") ? EntityRef.Of(host) : default;
+        var witness = new Witness(host, template, info.SpawnTime, info.Position, reference);
+        var visit = new Visit { Ledger = witness, PlayerHandle = player.Handle };
+        if (previous?.PlayerHandle == player.Handle)
+        {
+            visit.NextRange = previous.NextRange;
+            visit.NextRead = previous.NextRead;
+            visit.NextChange = previous.NextChange;
+        }
+        _visits[who] = visit;
+        return new(host, visit.Token);
+    }
+
+    internal void Forget(EntityId player) => _visits.Remove(player);
+    internal void Clear()
+    {
+        _visits.Clear();
+        _moving.Clear();
+    }
+
+    internal LedgerRangeSnapshot ReadRange(EntityId sender, LedgerRangeRequest request)
+    {
+        var status = SurveyAccess(sender, request, begin: true, out var position, out var home);
+        return home is null ? LedgerRangeSnapshot.Notice(request.Number, status) :
+            new(request.Number, StockStatus.Ready, LedgerReach.Read(position, home).Centers.ToArray());
+    }
+
+    // Terrain collection can span frames. Verify the reader again before returning the completed survey.
+    internal bool CanReadSurvey(EntityId sender, LedgerRangeRequest request) =>
+        SurveyAccess(sender, request, begin: false, out _, out _) == StockStatus.Ready;
+
+    private StockStatus SurveyAccess(EntityId sender, LedgerRangeRequest request, bool begin,
+        out WorldPosition position, out BaseInfo? home)
+    {
+        position = default;
+        home = null;
+        try
+        {
+            if (!sender.IsPlayer) return StockStatus.AccessDenied;
+            if (!Players.Available) return StockStatus.Unavailable;
+            if (Players.Find(sender) is not { InGame: true, PermissionsKnown: true } player ||
+                !player.Can(PlayerPermissions.AccessInventories)) return StockStatus.AccessDenied;
+            if (!_visits.TryGetValue(sender, out var visit) || !visit.AtLedger ||
+                visit.PlayerHandle != player.Handle || visit.Token != request.Visit || visit.Ledger.Entity != request.Ledger)
+                return StockStatus.OpenLedger;
+
+            if (begin)
+            {
+                var now = Environment.TickCount64;
+                if (visit.LastRangeNumber is { } last && unchecked((int)(request.Number - last)) <= 0)
+                    return StockStatus.Busy;
+                visit.LastRangeNumber = request.Number;
+                if (now < visit.NextRange) return StockStatus.Busy;
+                visit.NextRange = now + 500;
+            }
+
+            if (!Spawn.Available || !World.Available || !Bases.Available) return StockStatus.Unavailable;
+            if (Inspect(visit.Ledger) is not { } ledger || !Near(sender, ledger.Position))
+                return StockStatus.OpenLedger;
+            var currentBase = Bases.Of(ledger.Entity);
+            if (currentBase is null || Bases.Of(sender)?.Id != currentBase.Id) return StockStatus.OutsideBase;
+            var survey = (request.Number, currentBase.Id);
+            if (begin) visit.Survey = survey;
+            else if (visit.Survey != survey) return StockStatus.OpenLedger;
+            position = ledger.Position;
+            home = currentBase;
+            return StockStatus.Ready;
+        }
+        catch (KilnUnavailableException) { return StockStatus.Unavailable; }
+    }
+
+    internal StockSnapshot Handle(EntityId sender, LedgerRequest request, int byteLimit)
+    {
+        StockSnapshot Notice(StockStatus status) => StockSnapshot.Notice(request.Number, status);
+        try
+        {
+            if (!sender.IsPlayer) return Notice(StockStatus.AccessDenied);
+            if (!Players.Available) return Notice(StockStatus.Unavailable);
+            if (Players.Find(sender) is not { InGame: true, PermissionsKnown: true } player ||
+                !player.Can(PlayerPermissions.AccessInventories))
+                return Notice(StockStatus.AccessDenied);
+            bool canBind = player.Can(PlayerPermissions.EditBase);
+            if (!_visits.TryGetValue(sender, out var visit) || visit.PlayerHandle != player.Handle ||
+                visit.Ledger.Entity != request.Ledger || visit.Token != request.Visit)
+                return Notice(StockStatus.OpenLedger);
+            if (visit.LastNumber is { } last && unchecked((int)(request.Number - last)) <= 0)
+                return Notice(StockStatus.Busy);
+            visit.LastNumber = request.Number;
+            if (request.Action != LedgerAction.Read && !canBind) return Notice(StockStatus.AccessDenied);
+            var now = Environment.TickCount64;
+            if (request.Action == LedgerAction.Read)
+            {
+                if (now < visit.NextRead) return Notice(StockStatus.Busy);
+                visit.NextRead = now + 350;
+            }
+            else
+            {
+                if (now < visit.NextChange || _moving.ContainsKey((sender, player.Handle))) return Notice(StockStatus.Busy);
+                visit.NextChange = now + 250;
+            }
+            if (!Spawn.Available || !World.Available || !Items.Available ||
+                !Bases.Available || !EntityData.Available || !Saves.WorldDataReady)
+                return Notice(StockStatus.Unavailable);
+            if (Inspect(visit.Ledger) is not { } ledger) return Notice(StockStatus.OpenLedger);
+            var home = Bases.Of(request.Ledger);
+            if (home is null || Bases.Of(sender)?.Id != home.Id) return Notice(StockStatus.OutsideBase);
+            if (!EntityData.IsPersistent(request.Ledger)) return Notice(StockStatus.Unavailable);
+
+            if (!visit.AtLedger || !Near(sender, ledger.Position)) return Notice(StockStatus.OpenLedger);
+
+            var bindings = ReadBindings(ledger);
+            var reach = LedgerReach.Read(ledger.Position, home);
+            if (request.Action == LedgerAction.ScanNearby)
+                return ScanNearby(request.Number, ledger, home.Id, bindings, visit, byteLimit, reach);
+            if (request.Action is LedgerAction.BindNearby or LedgerAction.BindAllNearby)
+            {
+                var matching = visit.Candidates.Where(chest =>
+                    request.Action == LedgerAction.BindAllNearby || chest.Entity == request.Chest);
+                var count = 0;
+                foreach (var candidate in matching)
+                {
+                    if (Inspect(candidate) is not { } target || !reach.Covers(target.Position) ||
+                        Bases.Of(target.Entity)?.Id != home.Id) continue;
+                    if (Bind(ledger, target) == StockStatus.Bound) count++;
+                }
+                visit.Candidates = [];
+                return count > 0
+                    ? Snapshot(request.Number, byteLimit, home.Id, ReadBindings(ledger), canBind, reach: reach)
+                    : Notice(StockStatus.OpenOrdinaryChest);
+            }
+
+            var status = StockStatus.Ready;
+            if (request.Action == LedgerAction.Unbind && bindings is not null &&
+                bindings.Chests.RemoveAll(link => link.Id == request.Binding) > 0)
+            {
+                EntityData.Set(ledger.Entity, BindingsKey, bindings);
+                status = StockStatus.Unbound;
+            }
+            return Snapshot(request.Number, byteLimit, home.Id, bindings, canBind, status, reach);
+        }
+        catch (KilnUnavailableException) { return Notice(StockStatus.Unavailable); }
+        catch (InvalidDataException) { return Notice(StockStatus.Unavailable); }
+    }
+
+    private static StockSnapshot ScanNearby(uint number, EntityInfo ledger, BaseId home, LedgerBindings? bindings,
+        Visit visit, int byteLimit, LedgerReach reach)
+    {
+        if (!Capabilities.Is("stations.read") || !Capabilities.Is(Items.InventoryKindsCapability) ||
+            !Items.Available || !Spawn.Available || !Capabilities.Is("kiln.saves"))
+            return StockSnapshot.Notice(number, StockStatus.Unavailable);
+
+        var bound = bindings?.Chests.Select(chest => chest.Id).ToHashSet() ?? [];
+        var limit = StockSnapshot.MaxBindings - bound.Count;
+        if (limit <= 0) return StockSnapshot.Notice(number, StockStatus.Full);
+        var candidates = new List<(EntityInfo Info, double Distance, string Name)>();
+        foreach (var entity in Bases.Chests(home))
+        {
+            if (Spawn.Inspect(entity) is not { Template: { } template } chest ||
+                !ChestTemplates.TryGetValue(template, out var kind) || !EntityData.IsPersistent(entity) ||
+                !reach.Covers(chest.Position)) continue;
+            if (EntityData.TryGet<ChestMark>(entity, ChestKey, out var mark) && bound.Contains(mark.Id) &&
+                SamePlacement(mark.SpawnTime, mark.Position, chest)) continue;
+            if (Items.Read(entity) is not { Initialized: true, IsPlayer: false, IsNpc: false }) continue;
+            var name = Items.ContainerNamesAvailable ? Items.ContainerName(entity) : null;
+            candidates.Add((chest, chest.Position.DistanceTo(ledger.Position),
+                LedgerWire.FitName(string.IsNullOrWhiteSpace(name) ? kind : name, StockSnapshot.MaxNameBytes)));
+        }
+
+        var rows = new List<NearbyRow>();
+        var witnesses = new List<Witness>();
+        int bytes = StockSnapshot.HeaderBytes;
+        foreach (var candidate in candidates.OrderBy(chest => chest.Distance).ThenBy(chest => chest.Info.Entity.Value).Take(limit))
+        {
+            bytes += 7 + Encoding.UTF8.GetByteCount(candidate.Name);
+            if (bytes > (byteLimit & ~3)) break;
+            var info = candidate.Info;
+            var stamp = Capabilities.Is("identity.entities") ? EntityRef.Of(info.Entity) : default;
+            witnesses.Add(new(info.Entity, info.Template!.Value, info.SpawnTime, info.Position, stamp));
+            rows.Add(new(info.Entity, candidate.Name, (ushort)Math.Round(candidate.Distance * 10)));
+        }
+        visit.Candidates = witnesses.ToArray();
+        return StockSnapshot.Notice(number, StockStatus.Nearby) with { Candidates = rows.ToArray(), Relays = reach.RelayCount };
+    }
+
+    internal async Task<StockSnapshot> Transfer(EntityId sender, LedgerRequest request, int byteLimit)
+    {
+        StockSnapshot Notice(StockStatus status) => StockSnapshot.Notice(request.Number, status);
+        if (!sender.IsPlayer || !Players.Available ||
+            request.Action is not (LedgerAction.TakeChest or LedgerAction.QuickStack))
+            return Notice(StockStatus.AccessDenied);
+        if (_visits.GetValueOrDefault(sender) is not { } visit || visit.Token != request.Visit ||
+            visit.Ledger.Entity != request.Ledger || !visit.AtLedger)
+            return Notice(StockStatus.OpenLedger);
+        var mover = (sender, visit.PlayerHandle);
+        var now = Environment.TickCount64;
+        if (visit.LastNumber is { } last && unchecked((int)(request.Number - last)) <= 0)
+            return Notice(StockStatus.Busy);
+        visit.LastNumber = request.Number;
+        if (_moving.ContainsKey(mover) || now < visit.NextChange) return Notice(StockStatus.Busy);
+        visit.NextChange = now + 350;
+
+        try
+        {
+            if (Players.Find(sender) is not { InGame: true, PermissionsKnown: true } player ||
+                visit.PlayerHandle != player.Handle || !player.Can(PlayerPermissions.AccessInventories))
+                return Notice(StockStatus.AccessDenied);
+            if (!Items.MovesAvailable || !EntityData.Available || !Spawn.Available || !World.Available || !Bases.Available ||
+                !Saves.WorldDataReady)
+                return Notice(StockStatus.Unavailable);
+            if (Inspect(visit.Ledger) is not { } ledger || !Near(sender, ledger.Position))
+                return Notice(StockStatus.OpenLedger);
+            if (Bases.Of(ledger.Entity) is not { } home || Bases.Of(sender)?.Id != home.Id)
+                return Notice(StockStatus.OutsideBase);
+            if (ReadBindings(ledger) is not { } bindings ||
+                bindings.Chests.FirstOrDefault(chest => chest.Id == request.Binding) is not { } binding)
+                return Notice(StockStatus.OpenOrdinaryChest);
+            var reach = LedgerReach.Read(ledger.Position, home);
+            var target = Resolve(binding, home.Id, reach);
+            if (target.IsNone) return Notice(StockStatus.OpenOrdinaryChest);
+
+            _moving.Add(mover, visit);
+            MoveResult result;
+            try
+            {
+                result = request.Action == LedgerAction.TakeChest
+                    ? await Items.MoveAll(target, sender)
+                    : await Items.QuickStack(sender, target);
+            }
+            finally
+            {
+                if (ReferenceEquals(_moving.GetValueOrDefault(mover), visit)) _moving.Remove(mover);
+            }
+            // The game completes the transaction on a later step. Validate this reader again
+            // before returning a new inventory snapshot.
+            if (!ReferenceEquals(visit, _visits.GetValueOrDefault(sender)) || !visit.AtLedger ||
+                Inspect(visit.Ledger) is not { } current || !Near(sender, current.Position))
+                return Notice(StockStatus.OpenLedger);
+            if (Players.Find(sender) is not { InGame: true, PermissionsKnown: true } reader ||
+                visit.PlayerHandle != reader.Handle || !reader.Can(PlayerPermissions.AccessInventories))
+                return Notice(StockStatus.AccessDenied);
+            var currentHome = Bases.Of(current.Entity);
+            if (currentHome is null || currentHome.Id != home.Id || Bases.Of(sender)?.Id != currentHome.Id)
+                return Notice(StockStatus.OutsideBase);
+            if (result.Status is ItemsStatus.Unavailable or ItemsStatus.Dropped)
+                return Notice(StockStatus.Unavailable);
+            if (result.Status == ItemsStatus.NoInventory) return Notice(StockStatus.OpenOrdinaryChest);
+            if (result.Canceled || (!result.Succeeded && result.Status != ItemsStatus.NoRoom))
+                return Notice(StockStatus.MoveRefused);
+            var status = result.Done > 0 ? StockStatus.Moved : StockStatus.NoMove;
+            return Snapshot(request.Number, byteLimit, currentHome.Id, ReadBindings(current),
+                reader.Can(PlayerPermissions.EditBase), status, LedgerReach.Read(current.Position, currentHome))
+                with { Moved = result.Done };
+        }
+        catch (KilnUnavailableException) { return Notice(StockStatus.Unavailable); }
+        catch (InvalidDataException) { return Notice(StockStatus.Unavailable); }
+    }
+
+    [RequiresCapability("kiln.saves")]
+    [RequiresCapability("kiln.spawn")]
+    [RequiresCapability("stations.read")]
+    private static EntityId Resolve(ChestBinding binding, BaseId home, LedgerReach reach)
+    {
+        foreach (var entity in EntityData.Entities)
+            if (EntityData.TryGet<ChestMark>(entity, ChestKey, out var mark) && mark.Id == binding.Id &&
+                Spawn.Inspect(entity) is { Template: { } template } info && template == binding.Template &&
+                IsStorageChest(template) && SamePlacement(mark.SpawnTime, mark.Position, info) && reach.Covers(info.Position) && Bases.Of(entity)?.Id == home)
+                return entity;
+        return default;
+    }
+
+    // SpawnTime is present on newly placed props and normally absent on restored ones.
+    // This prevents a fresh placement from inheriting a live attachment with a reused entity number.
+    internal static bool SamePlacement(long? savedTime, WorldPosition? savedPosition, EntityInfo live) =>
+        (live.SpawnTime is null || live.SpawnTime == savedTime) &&
+        (savedPosition is null || savedPosition.Value.DistanceTo(live.Position) <= 0.02);
+
+    private static EntityInfo? Inspect(Witness witness)
+    {
+        if (witness.Reference.HasSerial && !witness.Reference.IsAlive) return null;
+        var info = Spawn.Inspect(witness.Entity);
+        return info is not null && info.Template == witness.Template && info.SpawnTime == witness.SpawnTime &&
+            witness.Position.DistanceTo(info.Position) <= 0.02 ? info : null;
+    }
+
+    private static bool Near(EntityId player, WorldPosition at) =>
+        World.Position(player) is { } position && position.DistanceTo(at) <= 8;
+
+    [RequiresCapability("kiln.saves")]
+    internal static LedgerBindings? ReadBindings(EntityInfo ledger)
+    {
+        if (!EntityData.TryGet<LedgerBindings>(ledger.Entity, BindingsKey, out var stored) ||
+            !SamePlacement(stored.SpawnTime, stored.Position, ledger)) return null;
+        if (stored.Chests is null || stored.Chests.Count > StockSnapshot.MaxBindings ||
+            stored.Chests.Any(link => link is null || link.Id == Guid.Empty || string.IsNullOrWhiteSpace(link.Name) ||
+                Encoding.UTF8.GetByteCount(link.Name) > StockSnapshot.MaxNameBytes) ||
+            stored.Chests.DistinctBy(link => link.Id).Count() != stored.Chests.Count)
+            throw new InvalidDataException("Invalid chest bindings on the Flamebound Ledger.");
+        return stored;
+    }
+
+    [RequiresCapability("kiln.saves")]
+    [RequiresCapability("kiln.items")]
+    internal static StockStatus Bind(EntityInfo ledger, EntityInfo chest)
+    {
+        if (chest.Template is not { } template || !ChestTemplates.TryGetValue(template, out var kind) ||
+            !EntityData.IsPersistent(chest.Entity) || Items.Read(chest.Entity) is not { Initialized: true, IsPlayer: false, IsNpc: false })
+            return StockStatus.OpenOrdinaryChest;
+
+        var links = ReadBindings(ledger) ?? new(ledger.SpawnTime, [], ledger.Position);
+        if (EntityData.TryGet<ChestMark>(chest.Entity, ChestKey, out var mark) &&
+            mark.Id != Guid.Empty && SamePlacement(mark.SpawnTime, mark.Position, chest))
+        {
+            if (links.Chests.Any(link => link.Id == mark.Id)) return StockStatus.AlreadyBound;
+        }
+        else mark = null;
+        if (links.Chests.Count >= StockSnapshot.MaxBindings) return StockStatus.Full;
+
+        var name = Items.ContainerNamesAvailable ? Items.ContainerName(chest.Entity) : null;
+        if (string.IsNullOrWhiteSpace(name)) name = kind;
+        var bound = LedgerWire.FitName(name, StockSnapshot.MaxNameBytes);
+        if (mark is null)
+        {
+            mark = new(Guid.NewGuid(), chest.SpawnTime, chest.Position);
+            EntityData.Set(chest.Entity, ChestKey, mark);
+        }
+        links.Chests.Add(new(mark.Id, template, bound));
+        EntityData.Set(ledger.Entity, BindingsKey, links);
+        return StockStatus.Bound;
+    }
+
+    [RequiresCapability("kiln.saves")]
+    [RequiresCapability("kiln.spawn")]
+    [RequiresCapability("kiln.items")]
+    [RequiresCapability("stations.read")]
+    internal static StockSnapshot Snapshot(uint number, int byteLimit, BaseId home, LedgerBindings? links,
+        bool canBind, StockStatus status = StockStatus.Ready, LedgerReach? reach = null)
+    {
+        var counts = new Dictionary<ItemId, long>();
+        if (links is null || links.Chests.Count == 0)
+            return StockSnapshot.FromStock(number, counts, byteLimit, [], canBind, status) with { Relays = reach?.RelayCount ?? 0 };
+
+        var targets = links.Chests.ToDictionary(link => link.Id);
+        var seen = new Dictionary<Guid, string>();
+        foreach (var entity in EntityData.Entities)
+        {
+            if (!EntityData.TryGet<ChestMark>(entity, ChestKey, out var mark) || !targets.TryGetValue(mark.Id, out var link) ||
+                seen.ContainsKey(mark.Id) || Spawn.Inspect(entity) is not { Template: { } template } info ||
+                link.Template != template || !IsStorageChest(template) || !SamePlacement(mark.SpawnTime, mark.Position, info) ||
+                Bases.Of(entity)?.Id != home || reach?.Covers(info.Position) == false ||
+                Items.Read(entity) is not { Initialized: true, IsPlayer: false, IsNpc: false } inventory)
+                continue;
+            var name = Items.ContainerNamesAvailable ? Items.ContainerName(entity) : null;
+            seen.Add(mark.Id, LedgerWire.FitName(string.IsNullOrWhiteSpace(name) ? ChestTemplates[template] : name, StockSnapshot.MaxNameBytes));
+            AddStacks(counts, inventory.Slots);
+            if (seen.Count == targets.Count) break;
+        }
+        var rows = links.Chests.Select(link => new BindingRow(link.Id,
+            seen.GetValueOrDefault(link.Id, link.Name), seen.ContainsKey(link.Id))).ToArray();
+        return StockSnapshot.FromStock(number, counts, byteLimit, rows, canBind, status) with { Relays = reach?.RelayCount ?? 0 };
+    }
+
+    internal static void AddStacks(Dictionary<ItemId, long> counts, IEnumerable<InventorySlot> slots)
+    {
+        foreach (var slot in slots)
+        {
+            if (slot.Category != InventoryCategory.Generic || slot.IsEmpty || slot.Count <= 0) continue;
+            counts[slot.Item] = counts.GetValueOrDefault(slot.Item) + slot.Count;
+        }
+    }
+}

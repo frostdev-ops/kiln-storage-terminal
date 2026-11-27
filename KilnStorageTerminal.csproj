@@ -1,0 +1,29 @@
+<Project Sdk="Kiln.Sdk/0.2.0-dev.31.21">
+  <PropertyGroup>
+    <KilnModId>kiln-storage-terminal</KilnModId>
+    <KilnModName>Flamebound Ledger</KilnModName>
+    <Version>0.5.0</Version>
+    <Description>Bind chests to a Flamebound Ledger and move items through its relay network.</Description>
+    <Authors>Frostdev</Authors>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <KilnUpdatesRepository>frostdev-ops/kiln-storage-terminal</KilnUpdatesRepository>
+    <KilnUpdatesAsset>kiln-storage-terminal-{version}.zip</KilnUpdatesAsset>
+    <ContinuousIntegrationBuild Condition="'$(Configuration)' == 'Release'">true</ContinuousIntegrationBuild>
+    <KilnSide>both</KilnSide>
+    <KilnClients>mod</KilnClients>
+    <KilnAdvanced>true</KilnAdvanced>
+    <KilnServices>Blocks;Client;Content;Gameplay;Items;Network;Players;Queries;Vfx;Saves;Spawn;Stations;Ui;Testing;World</KilnServices>
+    <KilnGameIds>None</KilnGameIds>
+    <DefaultItemExcludes>$(DefaultItemExcludes);tests/**;reports/**;research_notes/**;dist/**;art/**</DefaultItemExcludes>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(LedgerLab)' == 'true'">
+    <KilnServices>$(KilnServices);Build</KilnServices>
+    <DefineConstants>$(DefineConstants);LEDGER_LAB</DefineConstants>
+    <OutputPath>bin/lab/$(Configuration)/</OutputPath>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="KilnStorageTerminal.Tests" />
+    <None Update="LICENSE" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="shaders/relay-drift.hlsl;shaders/build/relay-drift.spv" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

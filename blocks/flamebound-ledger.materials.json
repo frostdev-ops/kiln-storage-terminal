@@ -1,0 +1,72 @@
+{
+  "format": 1,
+  "comment": "Made by tools/modelcook from flamebound-ledger.glb. Change the glTF and cook again, or copy a block to a file of your own and name it in the recipe.",
+  "materials": {
+    "flamebound-ledger.Altar_amber": {
+      "tint": "#e56d21",
+      "roughness": 0.3700000047683716,
+      "metallic": 0.25,
+      "emissive": {
+        "color": "#ea7022",
+        "strength": 1
+      },
+      "kind": "emissive",
+      "doubleSided": true
+    },
+    "flamebound-ledger.Black_slate": {
+      "albedo": "assets/cooked/materials/flamebound-ledger/Black_slate_albedo.png",
+      "roughness": 0.7699999809265137,
+      "metallic": 0,
+      "doubleSided": true
+    },
+    "flamebound-ledger.Gilt_inscriptions": {
+      "tint": "#b3874e",
+      "roughness": 0.5899999737739563,
+      "metallic": 0.4699999988079071,
+      "doubleSided": true
+    },
+    "flamebound-ledger.Worn_bronze": {
+      "albedo": "assets/cooked/materials/flamebound-ledger/Worn_bronze_albedo.png",
+      "roughness": 0.47999998927116394,
+      "metallic": 0.6200000047683716,
+      "kind": "metal",
+      "doubleSided": true
+    },
+    "flamebound-ledger.Flame_gold": {
+      "tint": "#fcab44",
+      "roughness": 0.2800000011920929,
+      "metallic": 0.18000000715255737,
+      "emissive": {
+        "color": "#ffad45",
+        "strength": 2.328000161170962
+      },
+      "kind": "emissive",
+      "doubleSided": true
+    },
+    "flamebound-ledger.Ember-stained_slate": {
+      "albedo": "assets/cooked/materials/flamebound-ledger/Ember-stained_slate_albedo.png",
+      "roughness": 0.7699999809265137,
+      "metallic": 0,
+      "doubleSided": true
+    },
+    "flamebound-ledger.Ash_limestone": {
+      "albedo": "assets/cooked/materials/flamebound-ledger/Ash_limestone_albedo.png",
+      "roughness": 0.8799999952316284,
+      "metallic": 0,
+      "doubleSided": true
+    },
+    "flamebound-ledger.Dressed_limestone": {
+      "albedo": "assets/cooked/materials/flamebound-ledger/Dressed_limestone_albedo.png",
+      "roughness": 0.8199999928474426,
+      "metallic": 0,
+      "doubleSided": true
+    },
+    "flamebound-ledger.Forged_iron": {
+      "albedo": "assets/cooked/materials/flamebound-ledger/Forged_iron_albedo.png",
+      "roughness": 0.6800000071525574,
+      "metallic": 0.6499999761581421,
+      "kind": "metal",
+      "doubleSided": true
+    }
+  }
+}

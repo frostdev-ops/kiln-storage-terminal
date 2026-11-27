@@ -1,0 +1,82 @@
+{
+  "format": 1,
+  "templates": {
+    "add": [
+      {
+        "guid": "31608ff9-34ff-5999-b35b-61d0db83b609",
+        "name": "kiln-storage-terminal.flamebound-ledger.prop",
+        "base": "item:Prop_Storage_24_T1_Box",
+        "removeComponents": [
+          "ToggleAnimation",
+          "AnimationGraphResourceComponent2",
+          "AnimationGraphComponent2",
+          "ClientAnimationGraphInput",
+          "UpgradeStorage"
+        ],
+        "fields": {
+          "ModelResource.model": "616ff370-4fd9-5bbe-82e5-9d4cb493ba78",
+          "InventorySetup.inventoryFlags": ["-ShowContentPreview"],
+          "InventorySetup.genericSlotCount": 1,
+          "InventorySetup.availableSlotCount": 1,
+          "InteractionOfferRuntime.defaultVerbId": 1662597084,
+          "InteractionOfferRuntime.defaultSequence": 279711371
+        }
+      }
+    ]
+  },
+  "items": {
+    "add": [
+      {
+        "guid": "67bc03c8-e4dd-5dc6-817c-9f4847ff481a",
+        "name": "kiln-storage-terminal.flamebound-ledger",
+        "base": "Prop_Storage_24_T1_Box",
+        "displayName": "Flamebound Ledger",
+        "description": "Embervale’s crafters set amber over a banked flame so the hearth could remember what they laid away. Bind a chest within your altar’s grounds and read its contents in the glow.",
+        "icon": "assets/icons/flamebound-ledger.png",
+        "fields": {
+          "equipment.buildZoneRequired": true,
+          "equipment.placementAABBmin.x": -0.44,
+          "equipment.placementAABBmin.y": 0,
+          "equipment.placementAABBmin.z": -0.34,
+          "equipment.placementAABBmax.x": 0.44,
+          "equipment.placementAABBmax.y": 0.72,
+          "equipment.placementAABBmax.z": 0.34
+        },
+        "refs": {
+          "iconModel": "616ff370-4fd9-5bbe-82e5-9d4cb493ba78",
+          "equipment.cursorModel": "616ff370-4fd9-5bbe-82e5-9d4cb493ba78",
+          "equipment.placedEntity": "31608ff9-34ff-5999-b35b-61d0db83b609"
+        }
+      }
+    ]
+  },
+  "recipes": {
+    "add": [
+      {
+        "guid": "641cf44f-668f-57e5-a39a-1a0eddc6ff2a",
+        "name": "kiln-storage-terminal.flamebound-ledger.recipe",
+        "station": "0x4da88f73",
+        "inputs": [
+          {
+            "item": "Material_T1_Stone_Flint",
+            "count": 12
+          },
+          {
+            "item": "Material_T1_Metal_Scraps",
+            "count": 6
+          },
+          {
+            "item": "Material_T2_Amber",
+            "count": 2
+          }
+        ],
+        "outputs": [
+          {
+            "item": "kiln-storage-terminal.flamebound-ledger",
+            "count": 1
+          }
+        ]
+      }
+    ]
+  }
+}

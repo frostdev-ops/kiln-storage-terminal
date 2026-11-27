@@ -1,0 +1,41 @@
+{
+  "format": 1,
+  "entries": [
+    {
+      "kind": "blob",
+      "file": "cooked/flamebound-ledger.blob"
+    },
+    {
+      "kind": "resource",
+      "guid": "616ff370-4fd9-5bbe-82e5-9d4cb493ba78",
+      "type": "keen::RenderModel",
+      "part": 0,
+      "file": "cooked/flamebound-ledger.bin",
+      "mode": "new",
+      "patch": [
+        {
+          "offset": 272,
+          "blob": "cooked/flamebound-ledger.blob"
+        }
+      ]
+    },
+    {
+      "kind": "blob",
+      "file": "cooked/flame-relay.blob"
+    },
+    {
+      "kind": "resource",
+      "guid": "bc2f53dd-878e-5958-9c23-c4064dbc1487",
+      "type": "keen::RenderModel",
+      "part": 0,
+      "file": "cooked/flame-relay.bin",
+      "mode": "new",
+      "patch": [
+        {
+          "offset": 272,
+          "blob": "cooked/flame-relay.blob"
+        }
+      ]
+    }
+  ]
+}

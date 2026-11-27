@@ -1,0 +1,419 @@
+#if LEDGER_LAB
+using Kiln;
+using Kiln.Testing;
+
+namespace KilnStorageTerminal;
+
+// Only compiled with -p:LedgerLab=true. Use a disposable dedicated world.
+public sealed class LedgerPlacementChecks
+{
+    private static readonly Guid Altar = new("5bcf6d3e-6067-4e25-a0f9-dab49aed4ae3");
+    private static readonly Guid Ordinary = new("65baa890-022a-454b-9cb7-b92cb8c06cd4");
+    private static readonly ItemId Wood = new(722268629);
+    private const string FixtureKey = "lab.fixture";
+    private sealed record Fixture(Guid Template, WorldPosition At);
+
+    [KilnTest(TimeoutSeconds = 60)]
+    public async Task PlaceBindAndSave(TestContext test)
+    {
+        try
+        {
+            var template = GetTemplate();
+            Assert.True(Content.Items.Get(LedgerCirculation.LedgerItem) is { } item && item.Id != 0, "Ledger item missing");
+            Assert.True(Content.Recipes.Get(LedgerCirculation.LedgerItem + ".recipe") is not null, "Workbench recipe missing");
+            var at = await FindBase(test);
+            if (WorldData.TryGet<Fixture>(FixtureKey, out _)) Assert.Skip("This world already has a finished ledger fixture.");
+            var ledger = PlaceOnce(template, Offset(at, 3));
+            var first = PlaceOnce(Ordinary, Offset(at, 5));
+            var second = PlaceOnce(Ordinary, Offset(at, 7));
+            var unbound = PlaceOnce(Ordinary, Offset(at, 9));
+            await test.Until(() => new[] { ledger, first, second, unbound }.All(id => !id.IsNone &&
+                Items.Read(id) is { Initialized: true }), TimeSpan.FromSeconds(10), "placed containers to initialize");
+            Assert.True(EntityData.IsPersistent(ledger), "The placed ledger must be saveable");
+            var prop = Spawn.Inspect(ledger)!;
+            Assert.True(LedgerCirculation.IsLedger(prop), $"Unexpected ledger template {prop.TemplateName}");
+            Assert.True((await Items.Give(first, Wood, 17)).Succeeded);
+            Assert.True((await Items.Give(second, Wood, 29)).Succeeded);
+            Assert.True((await Items.Give(unbound, Wood, 53)).Succeeded);
+            Assert.True((await Items.Give(ledger, Wood, 3)).Succeeded);
+            Assert.True(LedgerCirculation.Bind(prop, Spawn.Inspect(first)!) == StockStatus.Bound);
+            Assert.True(LedgerCirculation.Bind(prop, Spawn.Inspect(first)!) == StockStatus.AlreadyBound);
+            Assert.True(LedgerCirculation.Bind(prop, Spawn.Inspect(second)!) == StockStatus.Bound);
+            CheckStock(ledger, 46);
+            WorldData.Set(FixtureKey, new Fixture(template, prop.Position));
+            var saved = await Saves.Request();
+            Assert.True(saved.Success, saved.Error);
+        }
+        catch (KilnUnavailableException e) { throw new InvalidOperationException(e.Message, e); }
+    }
+
+    [KilnTest(TimeoutSeconds = 60)]
+    public async Task StockAndBindingsSurviveRestart(TestContext test)
+    {
+        try
+        {
+            if (!WorldData.TryGet<Fixture>(FixtureKey, out var fixture)) Assert.Skip("Run PlaceBindAndSave and restart the lab first.");
+            var saved = fixture!;
+            EntityId ledger = default;
+            await test.Until(() =>
+            {
+                ledger = Spawn.Find(saved.Template, saved.At, 0.5, 2).SingleOrDefault();
+                return !ledger.IsNone && LedgerCirculation.ReadBindings(Spawn.Inspect(ledger)!) is { Chests.Count: 2 };
+            }, TimeSpan.FromSeconds(15), "the saved ledger with two bindings");
+            CheckStock(ledger, 46);
+        }
+        catch (KilnUnavailableException e) { throw new InvalidOperationException(e.Message, e); }
+    }
+
+    [KilnTest(TimeoutSeconds = 30)]
+    public async Task LedgerUsesTheNativeChestInteraction(TestContext test)
+    {
+        try
+        {
+            if (!WorldData.TryGet<Fixture>(FixtureKey, out var fixture)) Assert.Skip("Run PlaceBindAndSave first.");
+            var location = fixture!.At;
+            var ledger = Spawn.Find(fixture.Template, location, 0.5, 2).Single();
+            var ordinary = Spawn.Find(Ordinary, new WorldPosition(location.X + 2, location.Y, location.Z), 0.5, 2).Single();
+            var guestAt = new WorldPosition(location.X + 1, location.Y, location.Z - 1);
+            var guest = await Spawn.Entity("1_Player", guestAt, options: new() { Flags = SpawnFlags.Transient });
+            Assert.True(!guest.IsNone, "The test character could not be spawned");
+            try
+            {
+                await test.Ticks(40);
+                var baseline = await NativeInteraction(test, guest, ordinary);
+                var actual = await NativeInteraction(test, guest, ledger);
+                Assert.True(actual == baseline, $"Ledger acceptance {actual} differs from the ordinary chest baseline {baseline}.");
+                if (!baseline) Assert.Skip("The native chest interaction requires a real connected player on this lab.");
+            }
+            finally
+            {
+                if (!Spawn.Destroy(guest)) test.Log.Warn("The fixture character had already gone.");
+            }
+        }
+        catch (KilnUnavailableException e) { throw new InvalidOperationException(e.Message, e); }
+    }
+
+    [KilnTest(TimeoutSeconds = 30)]
+    public async Task LedgerHidesNativeEmptyCaption(TestContext test)
+    {
+        if (!WorldData.TryGet<Fixture>(FixtureKey, out var fixture)) Assert.Skip("Run PlaceBindAndSave first.");
+        var placed = fixture!;
+        var ledger = EntityId.None;
+        await test.Until(() =>
+        {
+            ledger = Spawn.Find(placed.Template, placed.At, 0.5, 2).SingleOrDefault();
+            return !ledger.IsNone && Items.Read(ledger) is { Initialized: true };
+        }, TimeSpan.FromSeconds(10), "the saved ledger with its inventory");
+
+        var template = Content.Templates.Get(LedgerCirculation.LedgerTemplate)!;
+        var chest = Content.Templates.Get(Ordinary)!;
+        var flagsType = GameTypes.Find("keen::ecs::InventoryFlags")!;
+        var preview = 1L << (int)flagsType.EnumValues.Single(f => f.Name == "ShowContentPreview").Value;
+        var flagsField = GameTypes.Find("keen::ecs::InventorySetup")!.Resolved.Field("inventoryFlags")!.Value;
+        var chestFlags = chest.Get("InventorySetup.inventoryFlags").Integer;
+        var expected = chestFlags & ~preview;
+        Assert.True((chestFlags & preview) != 0 && template.Get("InventorySetup.inventoryFlags").Integer == expected,
+            "Only the ledger clone should omit the ordinary chest's content preview.");
+        var setup = World.ReadBytes(ledger, "InventorySetup");
+        Assert.True(setup is not null && flagsField.Offset < setup.Length && setup[flagsField.Offset] == expected,
+            "The previously placed ledger must inherit the new preview setting.");
+        Assert.True(template.Get("InteractionOfferRuntime.defaultVerbId").Integer == 1662597084,
+            "The ledger must keep its native Read prompt.");
+    }
+
+    [KilnTest(TimeoutSeconds = 45)]
+    public async Task AuthorizedPlayerCanBindAndMoveThroughRelays(TestContext test)
+    {
+        if (!WorldData.TryGet<Fixture>(FixtureKey, out var fixture)) Assert.Skip("Run PlaceBindAndSave first.");
+        var player = Players.All.FirstOrDefault(p => p.InGame && p.Name == "Ledger Attuner" &&
+            p.PermissionsKnown && p.Can(PlayerPermissions.AccessInventories | PlayerPermissions.EditBase));
+        if (player is null) Assert.Skip("Requires a connected lab player named Ledger Attuner with inventory and edit rights.");
+        var at = fixture!.At;
+        var ledger = Spawn.Find(fixture.Template, at, 0.5, 2).Single();
+        Assert.True(Content.Templates.Get(LedgerCirculation.LedgerTemplate)?.Get("ModelResource.model").Guid ==
+            new Guid("616ff370-4fd9-5bbe-82e5-9d4cb493ba78"), "The placed ledger template must reference the custom model.");
+        Assert.True(Content.Items.Get(LedgerCirculation.LedgerItem)?.GetRef("equipment.placedEntity") == fixture.Template,
+            "The craftable ledger must still place the same saved template.");
+        var relayTemplate = Content.Templates.Get(LedgerReach.RelayTemplate)?.Guid ?? throw new InvalidOperationException("Flame Relay did not register.");
+        Assert.True(Content.Items.Get("kiln-storage-terminal.flame-relay") is { } relayItem && relayItem.Id != 0);
+        Assert.True(Content.Recipes.Get("kiln-storage-terminal.flame-relay.recipe") is not null);
+        WorldPosition At(int x) => new(at.X + x, at.Y, at.Z);
+        var directChest = Spawn.Find(Ordinary, At(6), 0.5, 2).Single();
+        var magic = Content.Items.Get("Prop_Storage_24_T1_Box_Magic")!.GetRef("equipment.placedEntity");
+        var distant = PlaceOnce(magic, At(-21));
+        var outer = PlaceOnce(relayTemplate, At(-17));
+        Assert.True(!distant.IsNone && !outer.IsNone, "Could not place the chest and the outlying relay in the test base.");
+        await test.Until(() => Items.Read(distant) is { Initialized: true }, TimeSpan.FromSeconds(10), "the distant chest");
+        int Count(EntityId owner) => Items.Read(owner)!.Slots
+            .Where(slot => slot.Category == InventoryCategory.Generic && slot.Item == Wood).Sum(slot => slot.Count);
+        if (Count(distant) == 0)
+            Assert.True((await Items.Give(distant, Wood, 13)).Succeeded);
+
+        var policy = new LedgerCirculation();
+        LedgerOpened? opening = null;
+        using var observer = Events.On<InteractionResultEvent>(e =>
+        {
+            if (e.Guest == player!.Entity && e.Accepted)
+                opening = policy.Observe(e.Guest, e.Host) ?? opening;
+        });
+        Assert.True(await NativeInteraction(test, player!.Entity, ledger), "The game must accept reading the ledger.");
+        Assert.True(opening is not null, "An accepted ledger interaction must create a visit.");
+        uint seq = 0;
+        Guid visit = opening!.Visit;
+        LedgerRequest Request(LedgerAction action, EntityId chest = default, Guid binding = default) =>
+            new(++seq, action, ledger, chest, binding, visit);
+        StockSnapshot Send(LedgerAction action, EntityId chest = default, Guid binding = default) =>
+            policy.Handle(player.Entity, Request(action, chest, binding), StockSnapshot.MaxBytes);
+        Task Delay() => test.Delay(TimeSpan.FromMilliseconds(400));
+        long WoodIn(StockSnapshot snapshot) => snapshot.Rows.Single(row => row.Item == Wood).Count;
+
+        Assert.True(WoodIn(Send(LedgerAction.Read)) == 46);
+        var direct = Send(LedgerAction.ScanNearby);
+        Assert.True(direct.Status == StockStatus.Nearby, $"Scan gave {direct.Status}.");
+        Assert.True(direct.Relays == 0 && direct.Candidates.Any(chest => chest.Entity == directChest) &&
+            !direct.Candidates.Any(chest => chest.Entity == distant));
+        await Delay();
+        Assert.True(Send(LedgerAction.BindNearby, distant).Status == StockStatus.OpenOrdinaryChest);
+        var inner = PlaceOnce(relayTemplate, At(-7));
+        Assert.True(!inner.IsNone, "The joining Flame Relay could not be placed.");
+        await Delay();
+        var extended = Send(LedgerAction.ScanNearby);
+        Assert.True(extended.Status == StockStatus.Nearby && extended.Relays == 2 &&
+            extended.Candidates.Any(chest => chest.Entity == distant),
+            $"Relay scan gave {extended.Status} with {extended.Relays} connected relays and {extended.Candidates.Length} candidate chests.");
+        await Delay();
+        var range = policy.ReadRange(player.Entity, new(1, ledger, visit));
+        Assert.True(range.Status == StockStatus.Ready && range.Centers.Length == 3, "Survey needs the ledger and two relays.");
+        var surveyed = await LedgerTerrainSurvey.Sample(range, () => test.Ticks());
+        Assert.True(surveyed.GroundHeights.Any(h => h != LedgerRangeSnapshot.NoGround), "Expected terrain under the survey rings.");
+
+        var bound = Send(LedgerAction.BindAllNearby);
+        Assert.True(bound.Bindings.Length == 4 && WoodIn(bound) == 112);
+        // Scan sorts by distance, so the distant chest is the last entry.
+        var link = bound.Bindings[^1].Id;
+        var directLink = bound.Bindings[^2].Id;
+        var placedLedger = Spawn.Inspect(ledger)!;
+        var home = Bases.Of(ledger)!;
+        var innerAt = Spawn.Inspect(inner)!.Position;
+        var outerAt = Spawn.Inspect(outer)!.Position;
+        var chestAt = Spawn.Inspect(distant)!.Position;
+        var edges = RelayFlame.Links(placedLedger, home.Id, LedgerReach.Read(placedLedger.Position, home));
+        Assert.True(edges.Contains(new RelayEdge(chestAt, outerAt)) && edges.Contains(new RelayEdge(outerAt, innerAt)) &&
+            edges.Contains(new RelayEdge(innerAt, placedLedger.Position)),
+            "World particles must follow the bound magic chest through both relays into the ledger.");
+        LedgerParticlePulse? delivered = null;
+        new RelayFlame().Tick((recipient, pulse) =>
+        {
+            if (recipient == player.Entity) delivered = pulse;
+        });
+        Assert.True(delivered is not null && delivered.Flights.Any(f =>
+            f.Origin.DistanceTo(RelayFlame.Raised(innerAt, RelayFlame.CrystalHeight)) < .001) &&
+            delivered.Glows.Any(at => at.DistanceTo(RelayFlame.Raised(outerAt, RelayFlame.CrystalHeight)) < .001),
+            "The nearby reader must receive the local particle pulse with crystal origins.");
+
+        Assert.True((await Items.Give(player.Entity, Wood, 4)).Succeeded);
+        var supplied = Count(player.Entity);
+        await Delay();
+        var stacked = await policy.Transfer(player.Entity, Request(LedgerAction.QuickStack, binding: link), StockSnapshot.MaxBytes);
+        Assert.True(stacked.Status == StockStatus.Moved && Count(distant) == 13 + supplied && Count(player.Entity) == 0,
+            $"Quick stack returned {stacked.Status}, moved {stacked.Moved}.");
+        Assert.True(WoodIn(stacked) == 112 + supplied);
+        await Delay();
+        var taken = await policy.Transfer(player.Entity, Request(LedgerAction.TakeChest, binding: link), StockSnapshot.MaxBytes);
+        Assert.True(taken.Status == StockStatus.Moved && Count(distant) == 0 && Count(player.Entity) == 13 + supplied,
+            $"Take all returned {taken.Status}, moved {taken.Moved}.");
+        Assert.True(WoodIn(taken) == 99);
+
+        if (CheckedTransfers.Available)
+        {
+            var flint = new ItemId(Content.Items.Get("Material_T1_Stone_Flint")!.Id);
+            Assert.True((await Items.Give(distant, flint, 7)).Succeeded);
+            Assert.True((await Items.Give(player.Entity, flint, 5)).Succeeded);
+            var current = Send(LedgerAction.Read);
+            var bag = policy.Backpack(player.Entity, visit, current, StockSnapshot.MaxBytes);
+            var source = bag.SelectMany(part => part.Rows).First(r => r.Item == flint && r.Count >= 5);
+            Assert.True(bag.All(part => part.TransfersAvailable));
+            LedgerItemRequest Deposit(uint n) => new(n, LedgerItemAction.Deposit, ledger, flint,
+                3, source.Slot, source.ItemEntity, source.Stamp, source.Count, visit);
+            await Delay();
+            var deposited = await policy.TransferItem(player.Entity, Deposit(++seq), StockSnapshot.MaxBytes);
+            int FlintInChest() => Items.Read(distant)!.Slots.Where(s => s.Item == flint).Sum(s => s.Count);
+            Assert.True(deposited.Moved == 3 && FlintInChest() == 10,
+                $"Deposit must choose the existing stack in the bound magic chest. {deposited.Status}, moved {deposited.Moved}");
+            await Delay();
+            var stale = await policy.TransferItem(player.Entity, Deposit(++seq), StockSnapshot.MaxBytes);
+            Assert.True(stale.Moved == 0 && FlintInChest() == 10, "A changed source slot must be rejected.");
+            await Delay();
+            var withdraw = new LedgerItemRequest(++seq, LedgerItemAction.Withdraw, ledger, flint, 2, source.Slot,
+                SeenCount: source.Count - 3, Visit: visit);
+            var moved = await policy.TransferItem(player.Entity, withdraw, StockSnapshot.MaxBytes);
+            Assert.True(moved.Moved == 2 && FlintInChest() == 8 &&
+                Items.Read(player.Entity)!.Slots.Single(s => s.Slot == source.Slot).Count == source.Count - 1,
+                $"Drop onto the selected backpack slot must move exactly two. {moved.Status}, moved {moved.Moved}");
+            await Delay();
+            int stackSize = Items.Get(flint)!.MaxStack;
+            var excessive = await policy.TransferItem(player.Entity, new(++seq, LedgerItemAction.Withdraw, ledger, flint,
+                stackSize, source.Slot, SeenCount: source.Count - 1, Visit: visit), StockSnapshot.MaxBytes);
+            Assert.True(excessive.Status == StockStatus.BackpackRoom && excessive.Moved == 0 && FlintInChest() == 8,
+                $"A split that exceeds the chosen slot’s capacity must move nothing. {excessive.Status}, moved {excessive.Moved}.");
+
+            var firstBound = Spawn.Find(Ordinary, At(2), .5, 2).Single();
+            var emptyChestSlot = Items.Read(firstBound)!.Slots.First(s => s.IsEmpty);
+            var carried = policy.Backpack(player.Entity, visit, moved, StockSnapshot.MaxBytes)
+                .SelectMany(part => part.Rows).Single(row => row.Slot == source.Slot);
+            await Delay();
+            var quickDeposit = await policy.TransferItem(player.Entity, new(++seq, LedgerItemAction.DepositToEmpty,
+                ledger, flint, carried.Count, carried.Slot, carried.ItemEntity, carried.Stamp, carried.Count, visit),
+                StockSnapshot.MaxBytes);
+            Assert.True(quickDeposit.Moved == carried.Count && FlintInChest() == 8 &&
+                Items.Read(firstBound)!.Slots.Single(s => s.Slot == emptyChestSlot.Slot).Count == carried.Count,
+                $"Quick deposit must fill the first empty bound slot and leave the matching partial alone. {quickDeposit.Status}.");
+
+            var emptyBagSlot = policy.Backpack(player.Entity, visit, quickDeposit, StockSnapshot.MaxBytes)
+                .SelectMany(part => part.Rows).First(slot => slot.Item.IsNone);
+            await Delay();
+            var quickWithdraw = await policy.TransferItem(player.Entity,
+                new(++seq, LedgerItemAction.Withdraw, ledger, flint, 0, emptyBagSlot.Slot, Visit: visit), StockSnapshot.MaxBytes);
+            Assert.True(quickWithdraw.Moved == Math.Min(carried.Count, 8) &&
+                Items.Read(player.Entity)!.Slots.Single(s => s.Slot == emptyBagSlot.Slot).Count == quickWithdraw.Moved,
+                $"Quick withdrawal must move one physical stack to the first empty backpack slot. {quickWithdraw.Status}.");
+
+            await Delay();
+            var split = await policy.TransferItem(player.Entity,
+                new(++seq, LedgerItemAction.Withdraw, ledger, flint, 2, Visit: visit), StockSnapshot.MaxBytes);
+            Assert.True(split.Moved == 2, $"Split must move the entered quantity. {split.Status}, moved {split.Moved}.");
+            test.Log.Info("Checked auto-deposit, stale drag, quick moves in both directions and exact split passed.");
+        }
+
+        Assert.True(Spawn.Destroy(inner), "The joining Flame Relay could not be removed.");
+        await Delay();
+        var disconnected = Send(LedgerAction.Read);
+        Assert.True(disconnected.Relays == 0 && disconnected.Bindings.Length == 4 && !disconnected.Bindings[^1].Present &&
+            disconnected.Bindings[^2].Present,
+            "A broken relay path must leave the binding visible and out of reach.");
+        var brokenEdges = RelayFlame.Links(placedLedger, home.Id, LedgerReach.Read(placedLedger.Position, home));
+        Assert.True(!brokenEdges.Any(e => e.From == outerAt || e.From == chestAt || e.To == innerAt),
+            "Disconnected chests and relays must stop contributing particle routes.");
+        inner = PlaceOnce(relayTemplate, At(-7));
+        Assert.True(!inner.IsNone);
+        await Delay();
+        var reconnected = Send(LedgerAction.Read);
+        Assert.True(reconnected.Relays == 2 && reconnected.Bindings[^1] == (disconnected.Bindings[^1] with { Present = true }),
+            "Reconnecting the relay path must restore the existing binding.");
+        Assert.True(Send(LedgerAction.Unbind, binding: link).Status == StockStatus.Unbound);
+        await Delay();
+        Assert.True(Send(LedgerAction.Unbind, binding: directLink).Status == StockStatus.Unbound);
+        Assert.True(Spawn.Destroy(inner));
+        Assert.True(Spawn.Destroy(outer));
+        Assert.True(Spawn.Destroy(distant));
+    }
+
+    [KilnTest(TimeoutSeconds = 30)]
+    public async Task CheckedHostPreservesSlotWitness(TestContext test)
+    {
+        Assert.True(CheckedTransfers.Available, "The checked inventory service must be installed on this test host.");
+        var at = await FindBase(test);
+        EntityId a = default, b = default;
+        try
+        {
+            a = PlaceOnce(Ordinary, Offset(at, -3));
+            b = PlaceOnce(Ordinary, Offset(at, -5));
+            await test.Until(() => Items.Read(a) is { Initialized: true } && Items.Read(b) is { Initialized: true },
+                TimeSpan.FromSeconds(5), "the two test inventories");
+            Assert.True((await Items.Give(a, Wood, 13)).Succeeded);
+            var source = Items.Read(a)!.Slots.First(s => s.Item == Wood);
+            var destination = Items.Read(b)!.Slots.First(s => s.IsEmpty);
+            var first = CheckedTransfers.Move(a, source, b, 3, destination);
+            var replay = CheckedTransfers.Move(a, source, b, 3, destination);
+            var results = await Task.WhenAll(first, replay);
+            Assert.True(results.Sum(r => r.Done) == 3, $"Expected exactly one accepted move, got {results[0]} and {results[1]}.");
+            Assert.True(Items.Read(a)!.Slots.Single(s => s.Slot == source.Slot).Count == source.Count - 3);
+            Assert.True(Items.Read(b)!.Slots.Single(s => s.Slot == destination.Slot).Count == 3);
+        }
+        finally
+        {
+            if (!a.IsNone) Spawn.Destroy(a);
+            if (!b.IsNone) Spawn.Destroy(b);
+        }
+    }
+
+    private static async Task<bool> NativeInteraction(TestContext test, EntityId guest, EntityId chest)
+    {
+        const string component = "InteractionOfferRuntime";
+        const int offerId = 0x28;
+        const int active = 0x2d;
+        var result = (InteractionResultEvent?)null;
+        using var observer = Events.On<InteractionResultEvent>(e =>
+        {
+            if (e.Host == chest && e.Guest == guest) result = e;
+        });
+        var offer = World.ReadBytes(chest, component);
+        Assert.True(offer is { Length: 56 }, "Container is missing its native chest interaction");
+        if (offer![active] == 0)
+        {
+            // In an empty dedicated world no connected client activates nearby offers.
+            Assert.True(World.WriteRaw(chest, component, active, (byte)1));
+            await test.Ticks();
+            offer = World.ReadBytes(chest, component)!;
+        }
+        Gameplay.Inject.Interact(guest, chest, BitConverter.ToUInt32(offer, offerId));
+        await test.Until(() => result is not null, TimeSpan.FromSeconds(5), "the native interaction result");
+        return result!.Accepted;
+    }
+
+    private static EntityId PlaceOnce(Guid template, WorldPosition at)
+    {
+        try
+        {
+            var present = Spawn.Find(template, at, 0.3, 2).SingleOrDefault();
+            return present.IsNone ? Build.PlaceProp(template, at, options: InBase) : present;
+        }
+        catch (KilnUnavailableException e) { throw new InvalidOperationException(e.Message, e); }
+    }
+
+    private static void CheckStock(EntityId ledger, int expected)
+    {
+        try
+        {
+            var home = Bases.Of(ledger)!;
+            var bindings = LedgerCirculation.ReadBindings(Spawn.Inspect(ledger)!);
+            var snapshot = LedgerCirculation.Snapshot(1, StockSnapshot.MaxBytes, home.Id, bindings, true);
+            Assert.True(snapshot.Status == StockStatus.Ready);
+            Assert.True(snapshot.Bindings.Length == 2 && snapshot.Bindings.All(link => link.Present));
+            Assert.True(snapshot.Rows.Single(row => row.Item == Wood).Count == expected, "Combined stock must contain only bound chests");
+        }
+        catch (KilnUnavailableException e) { throw new InvalidOperationException(e.Message, e); }
+    }
+
+    private static Guid GetTemplate() => Content.Templates.Get(LedgerCirculation.LedgerTemplate)?.Guid
+        ?? throw new InvalidOperationException("Ledger block did not register.");
+
+    private static readonly BuildOptions InBase = new() { Flags = BuildFlags.InBases };
+    private static WorldPosition Offset(WorldPosition center, int x) => new(center.X + x, center.Y, center.Z + 3);
+
+    private static async Task<WorldPosition> FindBase(TestContext test)
+    {
+        try
+        {
+            if (Build.Bases.FirstOrDefault(home => !home.Abandoned) is { } active && World.Position(active.Altar) is { } existing)
+                return existing;
+
+            const int x = 3800, z = 1434;
+            var box = Build.BoxBetween(new WorldPosition(x, 700, z), new WorldPosition(x, 1100, z));
+            var cells = await Build.ReadAsync(box);
+            for (var y = box.SizeY - 1; y >= 0; y--)
+            {
+                var cell = cells[box.Index(0, y, 0)];
+                if (cell.Fill == 0 || cell.Material is 0 or >= 128) continue;
+                var at = new WorldPosition(x, Build.CornerOf(new CellPos(box.X, box.Y + y, box.Z)).Y + cell.Fill / 510.0 + 0.05, z);
+                var altar = Build.PlaceProp(Altar, at, options: new() { Flags = BuildFlags.AllowAltars | BuildFlags.InBases });
+                Assert.True(!altar.IsNone, "The lab Flame Altar could not be placed");
+                await test.Until(() => Bases.Of(altar) is not null, TimeSpan.FromSeconds(10), "the lab altar to establish a base");
+                return at;
+            }
+            throw new InvalidOperationException("No ground at the lab fixture position.");
+        }
+        catch (KilnUnavailableException e) { throw new InvalidOperationException(e.Message, e); }
+    }
+}
+#endif

@@ -1,0 +1,293 @@
+using Kiln;
+using System.Numerics;
+using Xunit;
+using GestureModifier = KilnStorageTerminal.TerminalInventoryDrag.Modifier;
+
+namespace KilnStorageTerminal.Tests;
+
+public sealed class TerminalInventoryUiTests
+{
+    [Fact]
+    public void SplitAllowsOnlyPositiveQuantitiesThatLeaveAnItemBehind()
+    {
+        Assert.Equal(0, TerminalPanel.SplitLimit(1));
+        Assert.Equal(1, TerminalPanel.SplitLimit(2));
+        Assert.Equal(6, TerminalPanel.SplitLimit(7));
+        Assert.Equal(1, TerminalPanel.SplitLimit(1, fromDrop: true));
+        Assert.Equal(7, TerminalPanel.SplitLimit(7, fromDrop: true));
+        Assert.Equal(LedgerItemRequest.MaxQuantity, TerminalPanel.SplitLimit(long.MaxValue));
+        Assert.True(TerminalPanel.TrySplitAmount(" 6 ", 6, out var amount));
+        Assert.Equal(6, amount);
+        foreach (var invalid in new[] { "", "0", "-2", "2.5", "7", "2 4", "999999999999" })
+            Assert.False(TerminalPanel.TrySplitAmount(invalid, 6, out _));
+    }
+
+    [Fact]
+    public void ControllerSearchOffersContinuationsInsideLocalizedNames()
+    {
+        TerminalPanel.NamedStock[] rows = [new("Blue Amber", 1, 2), new("Café Amethyst", 2, 3)];
+        Assert.Equal(new[] { "b", "e" }, TerminalPanel.SearchLetters(rows, "am"));
+        Assert.Contains("é", TerminalPanel.SearchLetters(rows, "caf"));
+        Assert.Contains(" ", TerminalPanel.SearchLetters(rows, "blue"));
+        Assert.Empty(TerminalPanel.SearchLetters(rows, "unknown"));
+    }
+
+    [Fact]
+    public void BackpackDropTargetsAcceptOnlyAnEmptySlotOrMatchingPlainStack()
+    {
+        var slot = SlotId.Of(new(701), 1);
+        BackpackRow empty = new(slot, default, 0, default, 0);
+        var stack = empty with { Item = new(7), Count = 3 };
+        Assert.True(TerminalPanel.Accepts(empty, 7));
+        Assert.True(TerminalPanel.Accepts(stack, 7));
+        Assert.True(TerminalPanel.Accepts(stack, 7, stackLimit: 5));
+        Assert.False(TerminalPanel.Accepts(stack, 7, stackLimit: 3));
+        Assert.False(TerminalPanel.Accepts(stack, 8));
+        Assert.False(TerminalPanel.Accepts(stack with { ItemEntity = new(900), Stamp = 100 }, 7));
+    }
+
+    [Fact]
+    public void MouseDropCanEnterTheTargetOnTheReleaseFrameAndIsDeliveredOnce()
+    {
+        var drag = new TerminalInventoryDrag();
+        var carried = new BackpackRow(SlotId.Of(new(701), 1), new(7), 13, default, 0);
+        var source = new TerminalInventoryDrag.Source(42, WholeStack: true, Stock: null, carried);
+        var storage = new TerminalInventoryDrag.Area(0, 0, 120, 100);
+
+        drag.Update(new Vector2(35, 180), held: true, 42, threshold: 6);
+        drag.Begin(source, new(20, 160, 72, 212));
+        drag.Update(new Vector2(35, 125), held: true, 42, threshold: 6);
+        Assert.Equal(source, drag.Dragging);
+        Assert.False(drag.IsOver(storage));
+
+        drag.Update(new Vector2(35, 78), held: false, 42, threshold: 6);
+        Assert.True(drag.Released);
+        Assert.Equal(source, drag.Dragging);
+        Assert.True(drag.TryDrop(storage));
+        Assert.False(drag.TryDrop(storage));
+        Assert.Null(drag.Dragging);
+    }
+
+    [Fact]
+    public void MouseDragPreservesItsWitnessAcrossASkippedMotionFrame()
+    {
+        var drag = new TerminalInventoryDrag();
+        var stored = new TerminalPanel.NamedStock("Amber", 7, 4);
+        var source = new TerminalInventoryDrag.Source(4, WholeStack: false, stored, Backpack: null);
+        drag.Update(new Vector2(12, 12), held: true, 4, threshold: 6);
+        drag.Begin(source, new(0, 0, 70, 70));
+
+        drag.Update(new Vector2(12, 135), held: false, 4, threshold: 6);
+        Assert.Equal(source, drag.Dragging);
+        Assert.True(drag.TryDrop(new(0, 123, 80, 155)));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ShiftClickQuickMovesOnlyOnReleaseOverThePressedSlot(bool fromBackpack)
+    {
+        var drag = new TerminalInventoryDrag();
+        var slot = new TerminalInventoryDrag.Area(20, 160, 72, 212);
+        var bag = new BackpackRow(SlotId.Of(new(701), 1), new(7), 13, default, 0);
+        var source = fromBackpack
+            ? new TerminalInventoryDrag.Source(42, false, null, bag)
+            : new TerminalInventoryDrag.Source(42, false, new("Amber", 7, 200), null);
+        var other = fromBackpack
+            ? source with { Backpack = bag with { Slot = SlotId.Of(new(701), 2) } }
+            : source with { Stock = new("Flintstone", 8, 100) };
+        drag.Update(new(35, 180), true, 42, 6);
+        drag.Begin(source, slot, GestureModifier.Shift);
+        Assert.Equal(GestureModifier.None, drag.TakeClick(source, slot));
+
+        drag.Update(new(37, 181), false, 42, 6);
+        Assert.Null(drag.Dragging);
+        Assert.False(drag.TryDrop(slot));
+        Assert.Equal(GestureModifier.None, drag.TakeClick(other, slot));
+        Assert.Equal(GestureModifier.None, drag.TakeClick(source, new(20, 160, 36, 212)));
+        Assert.Equal(GestureModifier.Shift, drag.TakeClick(source, slot));
+        Assert.Equal(GestureModifier.None, drag.TakeClick(source, slot));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ShiftDragPinsWholeStackAndUsesOnlyTheDropTarget(bool fromBackpack)
+    {
+        var drag = new TerminalInventoryDrag();
+        var slot = new TerminalInventoryDrag.Area(20, 160, 72, 212);
+        var target = new TerminalInventoryDrag.Area(20, 60, 72, 112);
+        var source = fromBackpack
+            ? new TerminalInventoryDrag.Source(42, false, null,
+                new(SlotId.Of(new(701), 1), new(7), 13, default, 0))
+            : new TerminalInventoryDrag.Source(42, false, new("Amber", 7, 200), null);
+        drag.Update(new(35, 180), true, 42, 6);
+        drag.Begin(source, slot, GestureModifier.Shift);
+
+        // The pointer can arrive at the target on the release frame.
+        drag.Update(new(35, 95), false, 42, 6);
+        Assert.Equal(source with { WholeStack = true }, drag.Dragging);
+        Assert.False(drag.AwaitingModifiedClick);
+        Assert.Equal(GestureModifier.None, drag.TakeClick(source, slot));
+        Assert.True(drag.TryDrop(target));
+        Assert.False(drag.TryDrop(target));
+    }
+
+    [Fact]
+    public void ShiftGestureThatCrossesTheThresholdCannotBecomeAClickAgain()
+    {
+        var drag = new TerminalInventoryDrag();
+        var slot = new TerminalInventoryDrag.Area(20, 160, 72, 212);
+        var source = new TerminalInventoryDrag.Source(42, false, new("Amber", 7, 200), null);
+        drag.Update(new(35, 180), true, 42, 6);
+        drag.Begin(source, slot, GestureModifier.Shift);
+        drag.Update(new(35, 168), true, 42, 6);
+        drag.Update(new(35, 180), false, 42, 6);
+        Assert.Equal(GestureModifier.None, drag.TakeClick(source, slot));
+        drag.FinishFrame();
+        Assert.Equal(GestureModifier.None, drag.TakeClick(source, slot));
+        Assert.Null(drag.Dragging);
+    }
+
+    [Fact]
+    public void ShiftClickDiscardsThePressWhenReadingChanges()
+    {
+        var drag = new TerminalInventoryDrag();
+        var slot = new TerminalInventoryDrag.Area(20, 160, 72, 212);
+        var source = new TerminalInventoryDrag.Source(42, false, new("Amber", 7, 200), null);
+        drag.Update(new(35, 180), true, 42, 6);
+        drag.Begin(source, slot, GestureModifier.Shift);
+        drag.Update(new(35, 180), false, 43, 6);
+        Assert.Equal(GestureModifier.None, drag.TakeClick(source, slot));
+        Assert.Equal(GestureModifier.None, drag.TakeClick(source with { Reading = 43 }, slot));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void CtrlClickRequestsASplitOnlyOnReleaseOverTheSource(bool fromBackpack)
+    {
+        var drag = new TerminalInventoryDrag();
+        var slot = new TerminalInventoryDrag.Area(20, 160, 72, 212);
+        var source = SplitSource(fromBackpack);
+        drag.Update(new(35, 180), true, 42, 6);
+        drag.Begin(source, slot, GestureModifier.Ctrl);
+        Assert.Equal(GestureModifier.None, drag.TakeClick(source, slot));
+
+        drag.Update(new(37, 181), false, 42, 6);
+        Assert.Null(drag.Dragging);
+        Assert.False(drag.TryDrop(slot));
+        Assert.Equal(GestureModifier.Ctrl, drag.TakeClick(source, slot));
+        Assert.Equal(GestureModifier.None, drag.TakeClick(source, slot));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void CtrlDragCarriesSplitIntentUntilAValidRelease(bool fromBackpack)
+    {
+        var drag = new TerminalInventoryDrag();
+        var slot = new TerminalInventoryDrag.Area(20, 160, 72, 212);
+        var target = new TerminalInventoryDrag.Area(20, 60, 72, 112);
+        var source = SplitSource(fromBackpack);
+        drag.Update(new(35, 180), true, 42, 6);
+        drag.Begin(source, slot, GestureModifier.Ctrl);
+        drag.Update(new(35, 130), true, 42, 6);
+        Assert.Equal("Split", drag.Dragging!.Value.AmountLabel);
+        Assert.False(drag.TryDrop(target));
+
+        drag.Update(new(35, 95), false, 42, 6);
+        Assert.Equal(source with { Split = true }, drag.Dragging);
+        Assert.Equal(GestureModifier.None, drag.TakeClick(source, slot));
+        Assert.False(drag.TryDrop(slot));
+        Assert.True(drag.TryDrop(target));
+        Assert.False(drag.TryDrop(target));
+    }
+
+    private static TerminalInventoryDrag.Source SplitSource(bool fromBackpack) => fromBackpack
+        ? new(42, false, null, new(SlotId.Of(new(701), 1), new(7), 13, default, 0))
+        : new(42, false, new("Amber", 7, 200), null);
+
+    [Fact]
+    public void MouseClickAndMissedDropDoNotLeakIntoNextFrame()
+    {
+        var stored = new TerminalPanel.NamedStock("Amber", 7, 4);
+        var source = new TerminalInventoryDrag.Source(4, false, stored, null);
+        var target = new TerminalInventoryDrag.Area(0, 0, 30, 30);
+        var drag = new TerminalInventoryDrag();
+        drag.Update(new Vector2(12, 12), held: true, 4, threshold: 6);
+        drag.Begin(source, target);
+        drag.Update(new Vector2(13, 12), held: false, 4, threshold: 6);
+        Assert.False(drag.TryDrop(target));
+
+        drag.Update(new Vector2(12, 12), held: true, 4, threshold: 6);
+        drag.Begin(source, target);
+        drag.Update(new Vector2(12, 50), held: false, 4, threshold: 6);
+        Assert.False(drag.TryDrop(target));
+        drag.FinishFrame();
+        drag.Update(new Vector2(12, 22), held: false, 4, threshold: 6);
+        Assert.False(drag.TryDrop(target));
+    }
+
+    [Fact]
+    public void MouseDragCancelsWhenFocusLossClearsThePointer()
+    {
+        var drag = new TerminalInventoryDrag();
+        drag.Update(new Vector2(13, 14), held: true, 12, threshold: 6);
+        drag.Begin(new(12, false, new TerminalPanel.NamedStock("Amber", 7, 4), null), new(0, 0, 64, 64));
+        drag.Update(new Vector2(52, 45), held: true, 12, threshold: 6);
+        Assert.NotNull(drag.Dragging);
+
+        drag.Update(null, held: false, 12, threshold: 6);
+        Assert.Null(drag.Dragging);
+        drag.Update(new Vector2(52, 45), held: false, 12, threshold: 6);
+        Assert.False(drag.TryDrop(new(45, 40, 90, 80)));
+    }
+
+    [Theory]
+    [InlineData(15u)]
+    [InlineData(null)]
+    public void MouseDragCancelsWhenTheReadingChangesOrTransfersBecomeUnavailable(uint? reading)
+    {
+        var drag = new TerminalInventoryDrag();
+        drag.Update(new Vector2(13, 14), held: true, 12, threshold: 6);
+        drag.Begin(new(12, false, new TerminalPanel.NamedStock("Amber", 7, 4), null), new(0, 0, 64, 64));
+        drag.Update(new Vector2(29, 45), held: true, 12, threshold: 6);
+        Assert.NotNull(drag.Dragging);
+
+        drag.Update(new Vector2(30, 50), held: false, reading, threshold: 6);
+        Assert.Null(drag.Dragging);
+        Assert.False(drag.TryDrop(new(15, 20, 80, 80)));
+    }
+
+    [Fact]
+    public void IconKeepsTheOriginalGrabPointAcrossPanesAndStaysOnScreen()
+    {
+        var drag = new TerminalInventoryDrag();
+        TerminalInventoryDrag.Area viewport = new(8, 8, 600, 400);
+        drag.Update(new(148, 43), true, 9, 4);
+        drag.Begin(new(9, false, new TerminalPanel.NamedStock("Amber", 7, 200), null), new(100, 40, 156, 96));
+        Assert.Null(drag.PreviewBounds(viewport));
+        drag.Update(new(270, 204), true, 9, 4);
+        Assert.Equal(new TerminalInventoryDrag.Area(222, 201, 278, 257), drag.PreviewBounds(viewport));
+        drag.Update(new(0, 398), true, 9, 4);
+        Assert.Equal(new TerminalInventoryDrag.Area(8, 344, 64, 400), drag.PreviewBounds(viewport));
+        drag.Update(new(120, 201), false, 9, 4);
+        Assert.Null(drag.PreviewBounds(viewport));
+        Assert.True(drag.TryDrop(new(110, 198, 150, 220)));
+    }
+
+    [Fact]
+    public void HeldIconUsesTheGrabbedItemAndOnlyClaimsAKnownQuantity()
+    {
+        var bag = new BackpackRow(SlotId.Of(new(701), 2), new(71), 37, default, 0);
+        var carried = new TerminalInventoryDrag.Source(9, true, null, bag);
+        var aggregate = new TerminalInventoryDrag.Source(9, true, new("Flintstone", 8, 1400), null);
+        Assert.Equal(new ItemId(71), carried.Item);
+        Assert.Equal("37", carried.AmountLabel);
+        Assert.Equal(new ItemId(8), aggregate.Item);
+        Assert.Equal("Stack", aggregate.AmountLabel);
+        Assert.Equal("1", (carried with { WholeStack = false }).AmountLabel);
+        Assert.Equal("1", (aggregate with { WholeStack = false }).AmountLabel);
+    }
+}

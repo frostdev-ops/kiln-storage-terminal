@@ -1,0 +1,27 @@
+{
+  "format": 1,
+  "vfx": {
+    "relay-current": {
+      "cullDistance": [36, 50],
+      "particles": [{
+        "rate": 1.6, "duration": 3.6, "maxCount": 8,
+        "lifetime": [8, 8], "spread": "up",
+        "speed": [1, 1], "gravity": 0, "drag": 0,
+        "size": {"keys": [[0,0.16],[0.18,0.34],[0.80,0.28],[1,0.14]]},
+        "color": ["#fff2cc", "#ffd592", "#ffe8ba"], "alpha": {"keys": [[0,0.24],[0.10,0.67],[0.91,0.58],[1,0]]},
+        "texture": "vfx/fairy-mote.png", "blend": "additive", "emissive": 1,
+        "shader": {"file": "shaders/build/relay-drift.spv", "constants": [8]}
+      }]
+    },
+    "kindled-relay": {
+      "particles": [{
+        "rate": 5, "duration": 2.45, "maxCount": 12,
+        "lifetime": [0.45, 0.9], "shape": {"ring": 0.055}, "spread": {"cone": 18},
+        "speed": [0.12, 0.28], "size": {"linear": [0.036, 0.009]},
+        "color": ["#fff2bd", "#ffb449", "#cf6231"], "alpha": {"keys": [[0,0],[0.2,0.85],[1,0]]},
+        "texture": "vfx/amber-mote.png", "blend": "additive", "emissive": 1.0
+      }],
+      "light": {"color": "#ffb45b", "radius": 1.4, "brightness": 0.8, "lifetime": 3, "fadeIn": 0.5, "fadeOut": 0.65}
+    }
+  }
+}

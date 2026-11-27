@@ -1,0 +1,151 @@
+using Kiln;
+
+namespace KilnStorageTerminal;
+
+internal enum LedgerItemAction : byte { Deposit, Withdraw, DepositToEmpty }
+
+internal readonly record struct LedgerItemRequest(uint Number, LedgerItemAction Action, EntityId Ledger, ItemId Item,
+    int Quantity, SlotId BackpackSlot = default, EntityId ItemEntity = default, ulong Stamp = 0,
+    int SeenCount = 0, Guid Visit = default) : INetMessage<LedgerItemRequest>
+{
+    internal const int MaxQuantity = 100000;
+    internal bool IsDeposit => Action is LedgerItemAction.Deposit or LedgerItemAction.DepositToEmpty;
+
+    internal bool Valid => !Ledger.IsNone && Visit != Guid.Empty && !Item.IsNone && SeenCount >= 0 &&
+        Quantity is >= 0 and <= MaxQuantity && Enum.IsDefined(Action) &&
+        (BackpackSlot.IsNone || BackpackRow.ValidSlot(BackpackSlot)) && (ItemEntity.IsNone == (Stamp == 0)) &&
+        (IsDeposit
+            ? !BackpackSlot.IsNone && Quantity > 0 && Quantity <= SeenCount
+            : ItemEntity.IsNone && (SeenCount == 0 || !BackpackSlot.IsNone));
+
+    public void Encode(NetWriter w) => w.UInt32(Number).Byte((byte)Action).Entity(Ledger).UInt32(Item.Value)
+        .Int32(Quantity).UInt64(BackpackSlot.Value).Entity(ItemEntity).UInt64(Stamp).Int32(SeenCount).Guid(Visit);
+
+    public static LedgerItemRequest Decode(ref NetReader r)
+    {
+        var req = new LedgerItemRequest(r.UInt32(), (LedgerItemAction)r.Byte(), r.Entity(), new(r.UInt32()),
+            r.Int32(), new(r.UInt64()), r.Entity(), r.UInt64(), r.Int32(), r.Guid());
+        LedgerWire.End(ref r);
+        if (!req.Valid) throw new NetFormatException("Invalid ledger item request.");
+        return req;
+    }
+}
+
+internal readonly record struct BackpackRow(SlotId Slot, ItemId Item, int Count, EntityId ItemEntity, ulong Stamp)
+{
+    internal static bool ValidSlot(SlotId slot) => !slot.Inventory.IsNone && slot.Index < 8 &&
+        slot == SlotId.Of(slot.Inventory, slot.Index);
+
+    internal static BackpackRow Of(InventorySlot slot) =>
+        new(slot.Slot, slot.Item, slot.Count, slot.ItemEntity, slot.Ref.Entity.Serial);
+}
+
+internal sealed record BackpackSnapshot(uint Number, bool TransfersAvailable, BackpackRow[] Rows) : INetMessage<BackpackSnapshot>
+{
+    internal const int MaxRows = 32 * 8; // Items.Read returns at most 32 eight-slot pages.
+    internal bool Readable { get; init; } = true;
+    internal byte Part { get; init; }
+    internal byte Parts { get; init; } = 1;
+    internal static BackpackSnapshot Empty(uint number) => new(number, false, []) { Readable = false };
+
+    // Split on row boundaries so even a host configured for 1 KiB messages delivers every slot.
+    internal BackpackSnapshot[] Split(int byteLimit)
+    {
+        int limit = byteLimit & ~3;
+        const int header = 10;
+        if (limit < header + 28) throw new ArgumentOutOfRangeException(nameof(byteLimit));
+        var slices = new List<BackpackRow[]>();
+        int start = 0, used = header;
+        for (int i = 0; i < Rows.Length; ++i)
+        {
+            int bytes = Rows[i].Item.IsNone ? 12 : 28;
+            if (used + bytes > limit)
+            {
+                slices.Add(Rows[start..i]);
+                start = i;
+                used = header;
+            }
+            used += bytes;
+        }
+        if (start == 0) return [this];
+        slices.Add(Rows[start..]);
+        return slices.Select((rows, i) => this with { Rows = rows, Part = (byte)i, Parts = checked((byte)slices.Count) }).ToArray();
+    }
+
+    public void Encode(NetWriter w)
+    {
+        w.UInt32(Number).Bool(TransfersAvailable).Bool(Readable).Byte(Part).Byte(Parts).UInt16(checked((ushort)Rows.Length));
+        foreach (var row in Rows)
+        {
+            w.UInt64(row.Slot.Value).UInt32(row.Item.Value);
+            if (!row.Item.IsNone) w.Int32(row.Count).Entity(row.ItemEntity).UInt64(row.Stamp);
+        }
+    }
+
+    public static BackpackSnapshot Decode(ref NetReader r)
+    {
+        var number = r.UInt32();
+        var available = r.Bool();
+        bool readable = r.Bool();
+        byte part = r.Byte(), parts = r.Byte();
+        int count = r.UInt16();
+        if (parts is 0 or > 8 || part >= parts || (parts > 1 && count == 0) || (!readable && (available || count != 0)) ||
+            count > MaxRows) throw new NetFormatException("Too many backpack slots.");
+        var rows = new BackpackRow[count];
+        var seen = new HashSet<SlotId>();
+        for (var i = 0; i < rows.Length; i++)
+        {
+            var slot = new SlotId(r.UInt64());
+            var item = new ItemId(r.UInt32());
+            if (!BackpackRow.ValidSlot(slot) || !seen.Add(slot)) throw new NetFormatException("Invalid backpack slot.");
+            if (item.IsNone) rows[i] = new(slot, default, 0, default, 0);
+            else
+            {
+                var row = new BackpackRow(slot, item, r.Int32(), r.Entity(), r.UInt64());
+                if (row.Count <= 0 || (row.ItemEntity.IsNone && row.Stamp != 0))
+                    throw new NetFormatException("Invalid backpack item.");
+                rows[i] = row;
+            }
+        }
+        LedgerWire.End(ref r);
+        return new(number, available, rows) { Readable = readable, Part = part, Parts = parts };
+    }
+}
+
+
+// One outstanding terminal refresh. Parts can arrive in any order; the UI replaces its bag atomically.
+internal sealed class BackpackAssembler
+{
+    private uint? _number;
+    private BackpackSnapshot?[] _parts = [];
+    private bool _complete;
+
+    internal void Clear()
+    {
+        _number = null;
+        _parts = [];
+        _complete = false;
+    }
+
+    internal BackpackSnapshot? Accept(BackpackSnapshot part)
+    {
+        if (part.Parts is 0 or > 8 || part.Part >= part.Parts || part.Rows.Length > BackpackSnapshot.MaxRows) return null;
+        if (_number != part.Number)
+        {
+            if (_number is { } old && unchecked((int)(part.Number - old)) <= 0) return null;
+            _number = part.Number;
+            _parts = new BackpackSnapshot?[part.Parts];
+            _complete = false;
+        }
+        if (_complete || part.Parts != _parts.Length || _parts[part.Part] is not null) return null;
+        _parts[part.Part] = part;
+        if (_parts.Any(p => p is null)) return null;
+        _complete = true;
+        if (_parts.Length == 1) return part;
+        if (_parts.Any(p => p!.TransfersAvailable != part.TransfersAvailable || p.Readable != part.Readable) ||
+            _parts.Sum(p => p!.Rows.Length) > BackpackSnapshot.MaxRows) return BackpackSnapshot.Empty(part.Number);
+        var rows = _parts.SelectMany(p => p!.Rows).ToArray();
+        return rows.DistinctBy(r => r.Slot).Count() == rows.Length
+            ? part with { Part = 0, Parts = 1, Rows = rows } : BackpackSnapshot.Empty(part.Number);
+    }
+}
