@@ -408,7 +408,7 @@ internal sealed partial class TerminalPanel(Func<LedgerRequest, bool> request, F
             StockStatus.AccessDenied => action == LedgerAction.Read ? "You do not have access to this ledger."
                 : "Your permissions do not allow this action.",
             StockStatus.Full => "This ledger has reached its binding limit.",
-            StockStatus.NoPages => "Binding a chest uses one Ledger Page. Craft pages at the Carpenter’s Workbench from Paper and Wax.",
+            StockStatus.NoPages => "Binding a chest uses one Ledger Page. Craft pages at a Decoration Workbench from Paper and Wax.",
             StockStatus.PageRoom => "Make room in your backpack for this chest’s Ledger Page, then unbind it.",
             StockStatus.PageSlot => "The ledger’s page slot is full or holds other items. Use Take back first.",
             _ => command.IsTransfer ? "Transfers are unavailable right now." : "The Flame could not complete that reading."
@@ -734,7 +734,7 @@ internal sealed partial class TerminalPanel(Func<LedgerRequest, bool> request, F
             int pages = BindablePages;
             ui.TextWrapped(pages > 0
                 ? $"Each binding uses one Ledger Page. You have {pages:N0} to bind with."
-                : "Each binding uses one Ledger Page. Craft pages at the Carpenter’s Workbench from Paper and Wax.");
+                : "Each binding uses one Ledger Page. Craft pages at a Decoration Workbench from Paper and Wax.");
             if (_nearby.Length > 1)
             {
                 int able = Math.Min(pages, _nearby.Length);

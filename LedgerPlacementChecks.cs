@@ -20,7 +20,7 @@ public sealed class LedgerPlacementChecks
         {
             var template = GetTemplate();
             Assert.True(Content.Items.Get(LedgerCirculation.LedgerItem) is { } item && item.Id != 0, "Ledger item missing");
-            Assert.True(Content.Recipes.Get(LedgerCirculation.LedgerItem + ".recipe") is not null, "Carpenter recipe missing");
+            Assert.True(Content.Recipes.Get(LedgerCirculation.LedgerItem + ".recipe") is not null, "Ledger recipe missing");
             Assert.True(Content.Items.Get(LedgerPages.Item) is { } page && page.Id != 0, "Ledger Page item missing");
             Assert.True(Content.Recipes.Get(LedgerPages.Item + ".recipe") is not null, "Ledger Page recipe missing");
             var at = await FindBase(test);

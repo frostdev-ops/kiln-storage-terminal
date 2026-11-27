@@ -6,8 +6,8 @@ A placeable storage ledger for Enshrouded. Embervale’s crafters set amber into
 
 ## Craft and bind
 
-1. Craft the **Flamebound Ledger** at a Carpenter’s Workbench with **6 Paper, 4 Leather, 2 Bronze Bars, and 2 Amber**. Place it within a Flame Altar base.
-2. Craft **Ledger Pages** at a Carpenter’s Workbench, each from **1 Paper and 1 Wax**. Binding a chest uses one page from your backpack.
+1. Craft the **Flamebound Ledger** at a Decoration Workbench with **6 Paper, 4 Leather, 2 Bronze Bars, and 2 Amber**. Place it within a Flame Altar base.
+2. Craft **Ledger Pages** at a Decoration Workbench, each from **1 Paper and 1 Wax**. Binding a chest uses one page from your backpack.
 3. Use **Read** on the ledger. Select **Find chests** to preview unbound ordinary and magic chests in reach. Bind one chest or use **Bind all shown**. The ledger reaches chests within **6 m** and keeps up to **32 bindings**.
 4. To extend its reach, craft a **Flame Relay** at a Workbench with **2 Copper Bars, 2 Amber, and 1 Wax**. Place it within **12 m** of the ledger or a connected relay. Each connected relay reaches chests within **6 m** of itself. Every hop and chest must be in the same Flame Altar base. Distances are measured in three dimensions.
 5. Read the ledger to see a single searchable, scrolling inventory with game item icons and combined counts. **Quick stack** deposits matching backpack stacks into the chosen chest. **Take all** moves what fits from that chest to the backpack after confirmation. Both actions use the game’s inventory transactions.
