@@ -65,6 +65,12 @@ internal static class LedgerPages
         return new(fromSpare + take, fromSpare, take, remaining - affordable, affordable - take);
     }
 
+    // Why a bind bound no chest. A page that reached the ledger, or a spare that was there, stays as a spare: the
+    // chests changed. A move the game refused took no page: the player still has theirs.
+    internal static StockStatus NothingBound(BindPlan plan, int moved, StockStatus? refused) =>
+        moved > 0 || plan.FromSpare > 0 ? StockStatus.OpenOrdinaryChest
+        : refused ?? (plan.ShortOfRoom > 0 ? StockStatus.PageSlot : StockStatus.NoPages);
+
     internal static PageRefund PlanUnbind(bool paid, Custody custody, bool backpackRoom) =>
         !paid ? PageRefund.Free
         : custody.Held <= 0 ? PageRefund.Missing

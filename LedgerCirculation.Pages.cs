@@ -147,6 +147,7 @@ internal sealed partial class LedgerCirculation
             return Notice(plan.ShortOfRoom > 0 ? StockStatus.PageSlot : StockStatus.NoPages) with { Skipped = eligible.Count };
 
         int moved = 0;
+        StockStatus? refused = null;
         while (moved < plan.Take)
         {
             // Read the stack again right before each move: it may have changed during the previous one.
@@ -159,6 +160,8 @@ internal sealed partial class LedgerCirculation
                 ? await CheckedTransfers.Move(payer.Entity, source, ledger.Entity, count, target)
                 : await Items.Move(payer.Entity, source.Slot, ledger.Entity, count, toSlot: custody.Slot);
             moved += Math.Max(0, result.Done);
+            if (!result.Succeeded || result.Done == 0)
+                refused = result.Status is ItemsStatus.Unavailable or ItemsStatus.Dropped ? StockStatus.Unavailable : StockStatus.MoveRefused;
             if (!result.Succeeded || result.Done < count) break;
             if (Inspect(ledgerWitness) is null) break;
         }
@@ -182,9 +185,7 @@ internal sealed partial class LedgerCirculation
             available--;
         }
         int skipped = eligible.Count - bound;
-        if (bound == 0)
-            return Notice(moved > 0 ? StockStatus.OpenOrdinaryChest : plan.ShortOfRoom > 0 ? StockStatus.PageSlot : StockStatus.NoPages)
-                with { Skipped = skipped };
+        if (bound == 0) return Notice(LedgerPages.NothingBound(plan, moved, refused)) with { Skipped = skipped };
         return Notice(StockStatus.Ready) with { Bound = bound, Skipped = skipped };
     }
 

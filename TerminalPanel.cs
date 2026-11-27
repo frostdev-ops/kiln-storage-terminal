@@ -27,7 +27,8 @@ internal sealed partial class TerminalPanel(Func<LedgerRequest, bool> request, F
     private sealed record Pending(uint Number, LedgerAction? Action, LedgerItemAction? ItemAction = null)
     {
         internal bool IsTransfer => ItemAction is not null || Action is LedgerAction.TakeChest or LedgerAction.QuickStack;
-        internal bool IsWithdrawal => ItemAction == LedgerItemAction.Withdraw || Action == LedgerAction.TakeChest;
+        internal bool IsWithdrawal => ItemAction == LedgerItemAction.Withdraw || Action is LedgerAction.TakeChest or LedgerAction.TakeBack;
+        internal bool ChangesPages => Action is LedgerAction.BindNearby or LedgerAction.BindAllNearby or LedgerAction.Unbind or LedgerAction.TakeBack;
     }
     private Pending? _pending;
     private bool _disposed;
@@ -279,7 +280,8 @@ internal sealed partial class TerminalPanel(Func<LedgerRequest, bool> request, F
             if (!IsCurrentReading(snapshot.Number)) return;
             var pending = _pending!;
             _pending = null;
-            if (snapshot.Status is StockStatus.Nearby or StockStatus.NoPages or StockStatus.PageRoom or StockStatus.PageSlot)
+            if (snapshot.Status is StockStatus.Nearby or StockStatus.NoPages or StockStatus.PageRoom or StockStatus.PageSlot ||
+                pending.ChangesPages && snapshot.Status is StockStatus.OpenOrdinaryChest or StockStatus.Full or StockStatus.MoveRefused)
                 _pages = snapshot.Pages;
             if (snapshot.Status == StockStatus.Nearby)
             {
@@ -338,7 +340,7 @@ internal sealed partial class TerminalPanel(Func<LedgerRequest, bool> request, F
 
     private static string BindMessage(int bound, int skipped, ref bool warn)
     {
-        var text = bound == 1 ? "Chest bound. One Ledger Page went into the ledger."
+        var text = bound == 1 ? "Chest bound for one Ledger Page."
             : $"{bound:N0} chests bound, one Ledger Page each.";
         if (skipped <= 0) return text;
         warn = true;
@@ -379,14 +381,14 @@ internal sealed partial class TerminalPanel(Func<LedgerRequest, bool> request, F
             _canBind = false;
             CloseNearby();
         }
-        else if (status is StockStatus.NoPages or StockStatus.PageSlot)
-        {
-            CloseNearby();
-        }
         else if (status == StockStatus.OpenOrdinaryChest)
         {
             CloseNearby();
             _stale = _ready && command.IsTransfer;
+        }
+        else if (action is LedgerAction.BindNearby or LedgerAction.BindAllNearby && status != StockStatus.Busy)
+        {
+            CloseNearby();
         }
 
         if (status is not (StockStatus.Busy or StockStatus.BackpackRoom) &&

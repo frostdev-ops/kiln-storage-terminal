@@ -70,6 +70,23 @@ public sealed class LedgerPageTests
     }
 
     [Fact]
+    public void ABindThatBindsNothingSaysWhereThePageIs()
+    {
+        // The page reached the ledger, or a spare was there, but the chests changed: it waits as a spare.
+        var carried = LedgerPages.PlanBind(1, carried: 3, Custody(held: 0, paid: 0));
+        Assert.Equal(StockStatus.OpenOrdinaryChest, LedgerPages.NothingBound(carried, moved: 1, refused: null));
+        var spare = LedgerPages.PlanBind(1, carried: 0, Custody(held: 1, paid: 0));
+        Assert.Equal(StockStatus.OpenOrdinaryChest, LedgerPages.NothingBound(spare, moved: 0, refused: null));
+        // The game refused the move: the player still has the page, so "craft pages" would be wrong.
+        Assert.Equal(StockStatus.MoveRefused, LedgerPages.NothingBound(carried, moved: 0, refused: StockStatus.MoveRefused));
+        Assert.Equal(StockStatus.Unavailable, LedgerPages.NothingBound(carried, moved: 0, refused: StockStatus.Unavailable));
+        // Nothing was refused: the pages left the backpack, or the page slot had no room.
+        Assert.Equal(StockStatus.NoPages, LedgerPages.NothingBound(carried, moved: 0, refused: null));
+        var blocked = LedgerPages.PlanBind(1, carried: 3, Custody(held: 0, paid: 0, blocked: true));
+        Assert.Equal(StockStatus.PageSlot, LedgerPages.NothingBound(blocked, moved: 0, refused: null));
+    }
+
+    [Fact]
     public void UnbindingReturnsOnlyPaidPagesThatAreThereAndRefusesWithoutRoom()
     {
         Assert.Equal(PageRefund.Returned, LedgerPages.PlanUnbind(true, Custody(1, 1), backpackRoom: true));
