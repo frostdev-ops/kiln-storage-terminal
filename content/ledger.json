@@ -47,6 +47,14 @@
           "equipment.cursorModel": "616ff370-4fd9-5bbe-82e5-9d4cb493ba78",
           "equipment.placedEntity": "31608ff9-34ff-5999-b35b-61d0db83b609"
         }
+      },
+      {
+        "guid": "36ec7667-756c-5058-9a0c-9f3130a36d24",
+        "name": "kiln-storage-terminal.ledger-page",
+        "base": "Material_T4_Paper",
+        "displayName": "Ledger Page",
+        "description": "A leaf for the Flamebound Ledger, sealed with amber wax. Binding a chest sets one page into the ledger; unbind the chest and the page returns to you.",
+        "icon": "assets/icons/ledger-page.png"
       }
     ]
   },
@@ -55,15 +63,19 @@
       {
         "guid": "641cf44f-668f-57e5-a39a-1a0eddc6ff2a",
         "name": "kiln-storage-terminal.flamebound-ledger.recipe",
-        "station": "0x4da88f73",
+        "station": "0x8996a8c4",
         "inputs": [
           {
-            "item": "Material_T1_Stone_Flint",
-            "count": 12
+            "item": "Material_T4_Paper",
+            "count": 6
           },
           {
-            "item": "Material_T1_Metal_Scraps",
-            "count": 6
+            "item": "Material_T3_Leather",
+            "count": 4
+          },
+          {
+            "item": "Material_T3_Bronze_Bar",
+            "count": 2
           },
           {
             "item": "Material_T2_Amber",
@@ -73,6 +85,27 @@
         "outputs": [
           {
             "item": "kiln-storage-terminal.flamebound-ledger",
+            "count": 1
+          }
+        ]
+      },
+      {
+        "guid": "23755a3c-57e6-5977-bc3c-429ac78296fc",
+        "name": "kiln-storage-terminal.ledger-page.recipe",
+        "station": "0x8996a8c4",
+        "inputs": [
+          {
+            "item": "Material_T4_Paper",
+            "count": 1
+          },
+          {
+            "item": "Material_T1_Wax",
+            "count": 1
+          }
+        ],
+        "outputs": [
+          {
+            "item": "kiln-storage-terminal.ledger-page",
             "count": 1
           }
         ]

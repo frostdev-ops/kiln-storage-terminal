@@ -12,9 +12,9 @@
       "recipe": {
         "station": "0x4da88f73",
         "needs": {
-          "Material_T1_Stone_Flint": 4,
-          "Material_T1_Metal_Scraps": 2,
-          "Material_T2_Amber": 1
+          "Material_T2_Copper_Bar": 2,
+          "Material_T2_Amber": 2,
+          "Material_T1_Wax": 1
         }
       }
     }
