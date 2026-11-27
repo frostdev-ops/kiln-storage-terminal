@@ -8,6 +8,7 @@ internal sealed partial class LedgerCirculation
     internal sealed record ChestSlot(ChestPage Chest, InventorySlot Slot, int Room, long ChestRoom, bool HasItem);
 
     // SlotSelection identifies the two action-bar pages, which also report category Generic.
+    [RequiresCapability("kiln.items")]
     private static InventorySlot[]? BackpackSlots(EntityId owner)
     {
         if (Items.Read(owner) is not { Initialized: true, IsPlayer: true } inventory ||
@@ -236,8 +237,10 @@ internal sealed partial class LedgerCirculation
             status = ValidateReader(sender, visit, out ledger, out home, out canBind);
             if (status != StockStatus.Ready) return Notice(status);
             if (moved == 0 && outcome is not StockStatus.NoMove) return Notice(outcome);
-            return Snapshot(req.Number, byteLimit, home.Id, ReadBindings(ledger), canBind,
-                moved > 0 ? StockStatus.Moved : StockStatus.NoMove, LedgerReach.Read(ledger.Position, home)) with { Moved = moved };
+            var links = ReadBindings(ledger);
+            return Snapshot(req.Number, byteLimit, home.Id, links, canBind,
+                moved > 0 ? StockStatus.Moved : StockStatus.NoMove, LedgerReach.Read(ledger.Position, home))
+                with { Moved = moved, Pages = canBind ? CountPages(sender, ledger, links) : default };
         }
         catch (KilnUnavailableException) { return Notice(StockStatus.Unavailable); }
         catch (InvalidDataException) { return Notice(StockStatus.Unavailable); }

@@ -90,13 +90,13 @@ public sealed class ModTests
     {
         var stock = new Dictionary<ItemId, long> { [new(1)] = 9, [new(2)] = 3 };
         BindingRow[] bindings = [new(Guid.NewGuid(), "Tools", true)];
-        var small = StockSnapshot.FromStock(8, stock, 52, bindings, true, StockStatus.Ready);
+        var small = StockSnapshot.FromStock(8, stock, 60, bindings, true, StockStatus.Ready);
         Assert.Equal(StockStatus.TooLarge, small.Status);
         Assert.Empty(small.Rows);
         Assert.Equal(bindings, small.Bindings);
 
         stock[new(2)] = 0;
-        var fits = StockSnapshot.FromStock(8, stock, 52, bindings, true, StockStatus.Ready);
+        var fits = StockSnapshot.FromStock(8, stock, 60, bindings, true, StockStatus.Ready);
         Assert.Equal(StockStatus.Ready, fits.Status);
         Assert.Equal(new StockRow(new(1), 9), Assert.Single(fits.Rows));
     }

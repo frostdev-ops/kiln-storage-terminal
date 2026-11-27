@@ -31,7 +31,9 @@ internal sealed partial class LedgerCirculation
     };
 
     internal sealed record ChestMark(Guid Id, long? SpawnTime, WorldPosition? Position = null);
-    internal sealed record ChestBinding(Guid Id, Guid Template, string Name);
+    // Paid: one Ledger Page sits in the ledger for this binding. Bindings saved by 0.5.0 have no Paid field and
+    // read as free ones.
+    internal sealed record ChestBinding(Guid Id, Guid Template, string Name, bool Paid = false);
     internal sealed record LedgerBindings(long? SpawnTime, List<ChestBinding> Chests, WorldPosition? Position = null);
     private sealed record Witness(EntityId Entity, Guid Template, long? SpawnTime, WorldPosition Position, EntityRef Reference);
     private sealed class Visit
@@ -87,6 +89,7 @@ internal sealed partial class LedgerCirculation
     {
         _visits.Clear();
         _moving.Clear();
+        _ledgersBusy.Clear();
     }
 
     internal LedgerRangeSnapshot ReadRange(EntityId sender, LedgerRangeRequest request)
@@ -157,6 +160,7 @@ internal sealed partial class LedgerCirculation
             if (visit.LastNumber is { } last && unchecked((int)(request.Number - last)) <= 0)
                 return Notice(StockStatus.Busy);
             visit.LastNumber = request.Number;
+            if (request.Action is not (LedgerAction.Read or LedgerAction.ScanNearby)) return Notice(StockStatus.AccessDenied);
             if (request.Action != LedgerAction.Read && !canBind) return Notice(StockStatus.AccessDenied);
             var now = Environment.TickCount64;
             if (request.Action == LedgerAction.Read)
@@ -181,33 +185,10 @@ internal sealed partial class LedgerCirculation
 
             var bindings = ReadBindings(ledger);
             var reach = LedgerReach.Read(ledger.Position, home);
+            var pages = canBind ? CountPages(sender, ledger, bindings) : default;
             if (request.Action == LedgerAction.ScanNearby)
-                return ScanNearby(request.Number, ledger, home.Id, bindings, visit, byteLimit, reach);
-            if (request.Action is LedgerAction.BindNearby or LedgerAction.BindAllNearby)
-            {
-                var matching = visit.Candidates.Where(chest =>
-                    request.Action == LedgerAction.BindAllNearby || chest.Entity == request.Chest);
-                var count = 0;
-                foreach (var candidate in matching)
-                {
-                    if (Inspect(candidate) is not { } target || !reach.Covers(target.Position) ||
-                        Bases.Of(target.Entity)?.Id != home.Id) continue;
-                    if (Bind(ledger, target) == StockStatus.Bound) count++;
-                }
-                visit.Candidates = [];
-                return count > 0
-                    ? Snapshot(request.Number, byteLimit, home.Id, ReadBindings(ledger), canBind, reach: reach)
-                    : Notice(StockStatus.OpenOrdinaryChest);
-            }
-
-            var status = StockStatus.Ready;
-            if (request.Action == LedgerAction.Unbind && bindings is not null &&
-                bindings.Chests.RemoveAll(link => link.Id == request.Binding) > 0)
-            {
-                EntityData.Set(ledger.Entity, BindingsKey, bindings);
-                status = StockStatus.Unbound;
-            }
-            return Snapshot(request.Number, byteLimit, home.Id, bindings, canBind, status, reach);
+                return ScanNearby(request.Number, ledger, home.Id, bindings, visit, byteLimit, reach) with { Pages = pages };
+            return Snapshot(request.Number, byteLimit, home.Id, bindings, canBind, reach: reach) with { Pages = pages };
         }
         catch (KilnUnavailableException) { return Notice(StockStatus.Unavailable); }
         catch (InvalidDataException) { return Notice(StockStatus.Unavailable); }
@@ -318,9 +299,11 @@ internal sealed partial class LedgerCirculation
             if (result.Canceled || (!result.Succeeded && result.Status != ItemsStatus.NoRoom))
                 return Notice(StockStatus.MoveRefused);
             var status = result.Done > 0 ? StockStatus.Moved : StockStatus.NoMove;
-            return Snapshot(request.Number, byteLimit, currentHome.Id, ReadBindings(current),
-                reader.Can(PlayerPermissions.EditBase), status, LedgerReach.Read(current.Position, currentHome))
-                with { Moved = result.Done };
+            var links = ReadBindings(current);
+            bool canBind = reader.Can(PlayerPermissions.EditBase);
+            return Snapshot(request.Number, byteLimit, currentHome.Id, links, canBind, status,
+                LedgerReach.Read(current.Position, currentHome))
+                with { Moved = result.Done, Pages = canBind ? CountPages(sender, current, links) : default };
         }
         catch (KilnUnavailableException) { return Notice(StockStatus.Unavailable); }
         catch (InvalidDataException) { return Notice(StockStatus.Unavailable); }
@@ -369,32 +352,43 @@ internal sealed partial class LedgerCirculation
         return stored;
     }
 
+    // Checks a chest for a new binding without writing anything. The mark is the chest's existing identity, if any.
     [RequiresCapability("kiln.saves")]
     [RequiresCapability("kiln.items")]
-    internal static StockStatus Bind(EntityInfo ledger, EntityInfo chest)
+    internal static StockStatus CanBind(LedgerBindings? links, EntityInfo chest, out ChestMark? mark)
     {
-        if (chest.Template is not { } template || !ChestTemplates.TryGetValue(template, out var kind) ||
+        mark = null;
+        if (chest.Template is not { } template || !ChestTemplates.ContainsKey(template) ||
             !EntityData.IsPersistent(chest.Entity) || Items.Read(chest.Entity) is not { Initialized: true, IsPlayer: false, IsNpc: false })
             return StockStatus.OpenOrdinaryChest;
-
-        var links = ReadBindings(ledger) ?? new(ledger.SpawnTime, [], ledger.Position);
-        if (EntityData.TryGet<ChestMark>(chest.Entity, ChestKey, out var mark) &&
-            mark.Id != Guid.Empty && SamePlacement(mark.SpawnTime, mark.Position, chest))
+        if (EntityData.TryGet<ChestMark>(chest.Entity, ChestKey, out var existing) &&
+            existing.Id != Guid.Empty && SamePlacement(existing.SpawnTime, existing.Position, chest))
         {
-            if (links.Chests.Any(link => link.Id == mark.Id)) return StockStatus.AlreadyBound;
+            if (links?.Chests.Any(link => link.Id == existing.Id) == true) return StockStatus.AlreadyBound;
+            mark = existing;
         }
-        else mark = null;
-        if (links.Chests.Count >= StockSnapshot.MaxBindings) return StockStatus.Full;
+        return (links?.Chests.Count ?? 0) >= StockSnapshot.MaxBindings ? StockStatus.Full : StockStatus.Ready;
+    }
 
+    // Writes one binding. Paid bindings are written only after their page is in the ledger (LedgerPages).
+    [RequiresCapability("kiln.saves")]
+    [RequiresCapability("kiln.items")]
+    internal static StockStatus Bind(EntityInfo ledger, EntityInfo chest, bool paid = false)
+    {
+        var links = ReadBindings(ledger) ?? new(ledger.SpawnTime, [], ledger.Position);
+        var check = CanBind(links, chest, out var mark);
+        if (check != StockStatus.Ready) return check;
+
+        var template = chest.Template!.Value;
         var name = Items.ContainerNamesAvailable ? Items.ContainerName(chest.Entity) : null;
-        if (string.IsNullOrWhiteSpace(name)) name = kind;
+        if (string.IsNullOrWhiteSpace(name)) name = ChestTemplates[template];
         var bound = LedgerWire.FitName(name, StockSnapshot.MaxNameBytes);
         if (mark is null)
         {
             mark = new(Guid.NewGuid(), chest.SpawnTime, chest.Position);
             EntityData.Set(chest.Entity, ChestKey, mark);
         }
-        links.Chests.Add(new(mark.Id, template, bound));
+        links.Chests.Add(new(mark.Id, template, bound, paid));
         EntityData.Set(ledger.Entity, BindingsKey, links);
         return StockStatus.Bound;
     }
@@ -426,7 +420,7 @@ internal sealed partial class LedgerCirculation
             if (seen.Count == targets.Count) break;
         }
         var rows = links.Chests.Select(link => new BindingRow(link.Id,
-            seen.GetValueOrDefault(link.Id, link.Name), seen.ContainsKey(link.Id))).ToArray();
+            seen.GetValueOrDefault(link.Id, link.Name), seen.ContainsKey(link.Id), link.Paid)).ToArray();
         return StockSnapshot.FromStock(number, counts, byteLimit, rows, canBind, status) with { Relays = reach?.RelayCount ?? 0 };
     }
 

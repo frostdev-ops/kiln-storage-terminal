@@ -3,7 +3,7 @@ using Kiln;
 
 namespace KilnStorageTerminal;
 
-internal enum LedgerAction : byte { Read, Unbind, ScanNearby, BindNearby, BindAllNearby, TakeChest, QuickStack }
+internal enum LedgerAction : byte { Read, Unbind, ScanNearby, BindNearby, BindAllNearby, TakeChest, QuickStack, TakeBack }
 
 internal readonly record struct LedgerRequest(uint Number, LedgerAction Action, EntityId Ledger,
     EntityId Chest = default, Guid Binding = default, Guid Visit = default) : INetMessage<LedgerRequest>
@@ -59,11 +59,13 @@ internal static class LedgerWire
 internal enum StockStatus : byte
 {
     Ready, OutsideBase, AccessDenied, Unavailable, TooLarge, Busy, OpenLedger,
-    OpenOrdinaryChest, Bound, AlreadyBound, Full, Unbound, Nearby, Moved, NoMove, MoveRefused, BackpackRoom
+    OpenOrdinaryChest, Bound, AlreadyBound, Full, Unbound, Nearby, Moved, NoMove, MoveRefused, BackpackRoom,
+    // Ledger Pages (0.5.1): no page to bind with, no backpack room for an unbind's page, the ledger's page slot in use.
+    NoPages, PageRoom, PageSlot
 }
 
 internal readonly record struct StockRow(ItemId Item, long Count);
-internal readonly record struct BindingRow(Guid Id, string Name, bool Present);
+internal readonly record struct BindingRow(Guid Id, string Name, bool Present, bool Paid = false);
 internal readonly record struct NearbyRow(EntityId Entity, string Name, ushort Distance);
 
 internal sealed record StockSnapshot(uint Number, StockStatus Status, StockRow[] Rows, BindingRow[] Bindings,
@@ -72,22 +74,30 @@ internal sealed record StockSnapshot(uint Number, StockStatus Status, StockRow[]
     internal NearbyRow[] Candidates { get; init; } = [];
     internal int Moved { get; init; }
     internal int Relays { get; init; }
+    /// <summary>Chests a bind wrote, and chests it left unbound (mostly for lack of pages).</summary>
+    internal int Bound { get; init; }
+    internal int Skipped { get; init; }
+    internal PageRefund Refund { get; init; }
+    /// <summary>The reader's pages, spare pages in the ledger and other stacks kept in it (only for binders).</summary>
+    internal PageCounts Pages { get; init; }
     internal const int MaxRows = 4096;
     internal const int MaxBindings = 32;
     internal const int MaxNameBytes = 80;
-    internal const int HeaderBytes = 15;
+    internal const int HeaderBytes = 24;
     internal const int RowBytes = 12;
-    internal const int MaxBytes = (HeaderBytes + MaxRows * RowBytes + MaxBindings * (25 + 2 * MaxNameBytes) + 3) & ~3;
+    internal const int MaxBytes = (HeaderBytes + MaxRows * RowBytes + MaxBindings * (26 + 2 * MaxNameBytes) + 3) & ~3;
 
     internal static StockSnapshot Notice(uint number, StockStatus status) => new(number, status, [], [], false);
 
     public void Encode(NetWriter w)
     {
         w.UInt32(Number).Byte((byte)Status).Bool(CanBind).Byte(checked((byte)Bindings.Length));
-        foreach (var link in Bindings) w.Guid(link.Id).String(link.Name).Bool(link.Present);
+        foreach (var link in Bindings) w.Guid(link.Id).String(link.Name).Bool(link.Present).Bool(link.Paid);
         w.Byte(checked((byte)Candidates.Length));
         foreach (var nearby in Candidates) w.Entity(nearby.Entity).UInt16(nearby.Distance).String(nearby.Name);
         w.Int32(Moved).Byte(checked((byte)Relays));
+        w.Byte(checked((byte)Bound)).Byte(checked((byte)Skipped)).Byte((byte)Refund)
+            .UInt16(Clamp(Pages.Carried)).UInt16(Clamp(Pages.Spare)).UInt16(Clamp(Pages.Stored));
         w.UInt16(checked((ushort)Rows.Length));
         foreach (var row in Rows) w.UInt32(row.Item.Value).Int64(row.Count);
     }
@@ -101,7 +111,7 @@ internal sealed record StockSnapshot(uint Number, StockStatus Status, StockRow[]
         if (!Enum.IsDefined(status) || links > MaxBindings) throw new NetFormatException("Invalid ledger snapshot.");
         var bindings = new BindingRow[links];
         for (var i = 0; i < bindings.Length; i++)
-            bindings[i] = new(r.Guid(), r.String(MaxNameBytes), r.Bool());
+            bindings[i] = new(r.Guid(), r.String(MaxNameBytes), r.Bool(), r.Bool());
 
         var candidates = r.Byte();
         if (candidates > MaxBindings || (status != StockStatus.Nearby && candidates != 0))
@@ -116,6 +126,11 @@ internal sealed record StockSnapshot(uint Number, StockStatus Status, StockRow[]
         var moved = r.Int32();
         var relays = r.Byte();
         if (moved < 0 || relays > LedgerReach.MaxRelays) throw new NetFormatException("Invalid moved count.");
+        int bound = r.Byte(), skipped = r.Byte();
+        var refund = (PageRefund)r.Byte();
+        var pages = new PageCounts(r.UInt16(), r.UInt16(), r.UInt16());
+        if (bound > MaxBindings || skipped > MaxBindings || !Enum.IsDefined(refund) || refund == PageRefund.NoRoom)
+            throw new NetFormatException("Invalid page counts.");
         var count = r.UInt16();
         if (count > MaxRows || (status is not (StockStatus.Ready or StockStatus.Unbound or StockStatus.Moved or StockStatus.NoMove) && count != 0)
             || r.Remaining < count * RowBytes || r.Remaining > count * RowBytes + 3)
@@ -129,8 +144,13 @@ internal sealed record StockSnapshot(uint Number, StockStatus Status, StockRow[]
             rows[i] = row;
         }
         LedgerWire.End(ref r);
-        return new(number, status, rows, bindings, canBind) { Candidates = nearby, Moved = moved, Relays = relays };
+        return new(number, status, rows, bindings, canBind)
+        {
+            Candidates = nearby, Moved = moved, Relays = relays, Bound = bound, Skipped = skipped, Refund = refund, Pages = pages
+        };
     }
+
+    private static ushort Clamp(int count) => (ushort)Math.Clamp(count, 0, ushort.MaxValue);
 
     internal static StockSnapshot FromStock(uint number, IReadOnlyDictionary<ItemId, long> stock, int byteLimit,
         BindingRow[] bindings, bool canBind, StockStatus status)
@@ -143,7 +163,7 @@ internal sealed record StockSnapshot(uint Number, StockStatus Status, StockRow[]
         {
             // Kiln clamps the channel to the host's configured message limit (as low as
             // 1 KiB). Keep every chest actionable, even if its displayed name must be shorter.
-            const int fixedBytesPerBinding = 16 + 1 + 1; // GUID, length prefix and presence flag
+            const int fixedBytesPerBinding = 16 + 1 + 1 + 1; // GUID, length prefix, presence and paid flags
             if (bindings.Length == 0) return Notice(number, StockStatus.TooLarge);
             int nameBytes = (limit - HeaderBytes) / bindings.Length - fixedBytesPerBinding;
             if (nameBytes < 3) return Notice(number, StockStatus.TooLarge);

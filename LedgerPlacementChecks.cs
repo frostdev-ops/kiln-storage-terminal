@@ -20,7 +20,9 @@ public sealed class LedgerPlacementChecks
         {
             var template = GetTemplate();
             Assert.True(Content.Items.Get(LedgerCirculation.LedgerItem) is { } item && item.Id != 0, "Ledger item missing");
-            Assert.True(Content.Recipes.Get(LedgerCirculation.LedgerItem + ".recipe") is not null, "Workbench recipe missing");
+            Assert.True(Content.Recipes.Get(LedgerCirculation.LedgerItem + ".recipe") is not null, "Carpenter recipe missing");
+            Assert.True(Content.Items.Get(LedgerPages.Item) is { } page && page.Id != 0, "Ledger Page item missing");
+            Assert.True(Content.Recipes.Get(LedgerPages.Item + ".recipe") is not null, "Ledger Page recipe missing");
             var at = await FindBase(test);
             if (WorldData.TryGet<Fixture>(FixtureKey, out _)) Assert.Skip("This world already has a finished ledger fixture.");
             var ledger = PlaceOnce(template, Offset(at, 3));
@@ -187,7 +189,10 @@ public sealed class LedgerPlacementChecks
         var surveyed = await LedgerTerrainSurvey.Sample(range, () => test.Ticks());
         Assert.True(surveyed.GroundHeights.Any(h => h != LedgerRangeSnapshot.NoGround), "Expected terrain under the survey rings.");
 
-        var bound = Send(LedgerAction.BindAllNearby);
+        var pageItem = LedgerCirculation.PageItem()!;
+        Assert.True((await Items.Give(player.Entity, pageItem.Id, 2)).Succeeded);
+        var bound = await policy.ChangeBindings(player.Entity, Request(LedgerAction.BindAllNearby), StockSnapshot.MaxBytes);
+        Assert.True(bound.Bound == 2 && bound.Pages.Carried == 0, $"Bind all paid {bound.Bound} pages.");
         Assert.True(bound.Bindings.Length == 4 && WoodIn(bound) == 112);
         // Scan sorts by distance, so the distant chest is the last entry.
         var link = bound.Bindings[^1].Id;
@@ -300,9 +305,11 @@ public sealed class LedgerPlacementChecks
         var reconnected = Send(LedgerAction.Read);
         Assert.True(reconnected.Relays == 2 && reconnected.Bindings[^1] == (disconnected.Bindings[^1] with { Present = true }),
             "Reconnecting the relay path must restore the existing binding.");
-        Assert.True(Send(LedgerAction.Unbind, binding: link).Status == StockStatus.Unbound);
+        var unbound = await policy.ChangeBindings(player.Entity, Request(LedgerAction.Unbind, binding: link), StockSnapshot.MaxBytes);
+        Assert.True(unbound.Status == StockStatus.Unbound && unbound.Refund == PageRefund.Returned);
         await Delay();
-        Assert.True(Send(LedgerAction.Unbind, binding: directLink).Status == StockStatus.Unbound);
+        unbound = await policy.ChangeBindings(player.Entity, Request(LedgerAction.Unbind, binding: directLink), StockSnapshot.MaxBytes);
+        Assert.True(unbound.Status == StockStatus.Unbound && unbound.Refund == PageRefund.Returned && unbound.Pages.Carried == 2);
         Assert.True(Spawn.Destroy(inner));
         Assert.True(Spawn.Destroy(outer));
         Assert.True(Spawn.Destroy(distant));
@@ -335,6 +342,145 @@ public sealed class LedgerPlacementChecks
             if (!a.IsNone) Spawn.Destroy(a);
             if (!b.IsNone) Spawn.Destroy(b);
         }
+    }
+
+    private const string PagesKey = "lab.pages";
+    private sealed record PageFixture(Guid Template, WorldPosition At, Guid Paid, Guid Free);
+
+    // Real game inventories on both sides: a stand-in character (the player template) pays and is paid back,
+    // and the pages live in the placed ledger's own slot.
+    [KilnTest(TimeoutSeconds = 120)]
+    public async Task PagesMoveIntoTheLedgerAndBack(TestContext test)
+    {
+        try
+        {
+            if (WorldData.TryGet<PageFixture>(PagesKey, out _)) Assert.Skip("This world already has a finished page fixture.");
+            var page = LedgerCirculation.PageItem();
+            Assert.True(page is not null, "The Ledger Page item is not in the item registry.");
+            test.Log.Info($"pages: item {page!.Id} '{page.Name}' max stack {page.MaxStack}, base Material_T4_Paper max stack {Items.Lookup("Material_T4_Paper")?.MaxStack}");
+            var template = GetTemplate();
+            var at = await FindBase(test);
+            WorldPosition Row(int x) => new(at.X + x, at.Y, at.Z - 4);
+            var ledger = PlaceOnce(template, Row(3));
+            var chests = new[] { PlaceOnce(Ordinary, Row(5)), PlaceOnce(Ordinary, Row(7)), PlaceOnce(Ordinary, Row(-1)) };
+            var free = PlaceOnce(Ordinary, Row(1));
+            await test.Until(() => chests.Append(ledger).Append(free).All(id => !id.IsNone && Items.Read(id) is { Initialized: true }),
+                TimeSpan.FromSeconds(10), "the page fixture's containers");
+            var setup = Items.Read(ledger)!;
+            test.Log.Info($"pages: ledger inventory flags 0x{setup.SetupFlags:x2} generic {setup.GenericSlots} available {setup.AvailableSlots} slots {setup.Slots.Count}: " +
+                string.Join(", ", setup.Slots.Select(slot => $"{slot.Slot.Index}:{slot.Category}:{slot.Item.Value}x{slot.Count}")));
+            Assert.True((setup.SetupFlags & 0x08) != 0,
+                "The ledger must keep IndestructibleWhileNotEmpty, so the game refuses to pick it up while it holds pages.");
+            var ledgerInfo = Spawn.Inspect(ledger)!;
+            // A binding made like 0.5.0 (no page) and an item kept from before 0.4 in the ledger's slot.
+            Assert.True(LedgerCirculation.Bind(ledgerInfo, Spawn.Inspect(free)!) == StockStatus.Bound);
+            Assert.True((await Items.Give(ledger, Wood, 3)).Succeeded);
+
+            var guest = await Spawn.Entity("1_Player", Row(2), options: new() { Flags = SpawnFlags.Transient });
+            Assert.True(!guest.IsNone, "The stand-in character could not be spawned");
+            try
+            {
+                await test.Until(() => new LedgerCirculation.PagePayer(guest, page).Backpack() is { Length: > 0 },
+                    TimeSpan.FromSeconds(10), "the stand-in's backpack");
+                var payer = new LedgerCirculation.PagePayer(guest, page);
+                int Carried() => LedgerPages.Carried(payer.Backpack()!, page.Id);
+                LedgerPages.Custody Custody() => LedgerCirculation.ReadCustody(ledger, page,
+                    LedgerCirculation.ReadBindings(Spawn.Inspect(ledger)!))!.Value;
+                int Paid() => LedgerPages.PaidCount(LedgerCirculation.ReadBindings(Spawn.Inspect(ledger)!));
+                EntityInfo[] Chests() => chests.Select(id => Spawn.Inspect(id)!).ToArray();
+                Assert.True((await Items.Give(guest, page.Id, 2)).Succeeded);
+                Assert.True(Carried() == 2, $"The stand-in carries {Carried()} pages.");
+
+                // The legacy wood blocks the page slot: nothing moves until it is taken back.
+                var blocked = await LedgerCirculation.LabBind(guest, page, Spawn.Inspect(ledger)!, Chests());
+                Assert.True(blocked.Status == StockStatus.PageSlot && Carried() == 2 && Custody().Held == 0,
+                    $"A blocked page slot gave {blocked.Status}, {Carried()} carried, {Custody().Held} held.");
+                var back = await LedgerCirculation.LabTakeBack(guest, page, Spawn.Inspect(ledger)!);
+                Assert.True(back.Status == StockStatus.Moved && back.Moved == 3 && Custody().Stored == 0 &&
+                    payer.Backpack()!.Where(s => s.Item == Wood).Sum(s => s.Count) == 3, $"Take back gave {back.Status}, moved {back.Moved}.");
+
+                // Two pages for three chests: the first two in the given order are bound, the third is skipped.
+                var bound = await LedgerCirculation.LabBind(guest, page, Spawn.Inspect(ledger)!, Chests());
+                Assert.True(bound.Status == StockStatus.Ready && bound.Bound == 2 && bound.Skipped == 1,
+                    $"Bind gave {bound.Status}, bound {bound.Bound}, skipped {bound.Skipped}.");
+                Assert.True(Carried() == 0 && Custody().Held == 2 && Paid() == 2, $"After binding: {Carried()} carried, {Custody().Held} held, {Paid()} paid.");
+                // ReadBindings hands out the live saved list: keep a copy of what it held now.
+                var links = LedgerCirculation.ReadBindings(Spawn.Inspect(ledger)!)!.Chests.ToList();
+                var marks = chests.Select(id => EntityData.TryGet<LedgerCirculation.ChestMark>(id, LedgerCirculation.ChestKey, out var m) ? m.Id : Guid.Empty).ToArray();
+                Assert.True(links.Count == 3 && links[1].Id == marks[0] && links[2].Id == marks[1] && marks[2] == Guid.Empty &&
+                    !links[0].Paid && links[1].Paid && links[2].Paid, "The bound chests must follow the given order.");
+                var none = await LedgerCirculation.LabBind(guest, page, Spawn.Inspect(ledger)!, Chests());
+                Assert.True(none.Status == StockStatus.NoPages && none.Skipped == 1 && Custody().Held == 2, $"Without pages: {none.Status}.");
+
+                // The 0.5.0 binding unbinds for free and never mints a page.
+                var freed = await LedgerCirculation.LabUnbind(guest, page, Spawn.Inspect(ledger)!, links[0].Id);
+                Assert.True(freed.Refund == PageRefund.Free && Carried() == 0 && Custody().Held == 2, $"Free unbind gave {freed.Refund}.");
+
+                // A full backpack refuses the unbind and changes nothing.
+                int filled = 0;
+                while (filled < 64 && (await Items.Give(guest, Wood, 100000)).Done > 0) filled++;
+                Assert.True(!LedgerPages.HasRoom(payer.Backpack()!, page.Id, page.MaxStack), "The stand-in's backpack did not fill.");
+                var refused = await LedgerCirculation.LabUnbind(guest, page, Spawn.Inspect(ledger)!, links[1].Id);
+                Assert.True(refused.Status == StockStatus.PageRoom && Paid() == 2 && Custody().Held == 2 && Carried() == 0,
+                    $"A full backpack gave {refused.Status}, {Paid()} paid, {Custody().Held} held.");
+                var woodSlot = payer.Backpack()!.First(s => s.Item == Wood);
+                Assert.True((await Items.TakeSlot(guest, woodSlot)).Succeeded);
+
+                var returned = await LedgerCirculation.LabUnbind(guest, page, Spawn.Inspect(ledger)!, links[1].Id);
+                Assert.True(returned.Refund == PageRefund.Returned && Carried() == 1 && Custody().Held == 1 && Paid() == 1,
+                    $"Unbind gave {returned.Refund}: {Carried()} carried, {Custody().Held} held, {Paid()} paid.");
+                var replay = await LedgerCirculation.LabUnbind(guest, page, Spawn.Inspect(ledger)!, links[1].Id);
+                Assert.True(replay.Status == StockStatus.Ready && Carried() == 1 && Custody().Held == 1, "A repeated unbind must not return another page.");
+
+                // An interruption between a page's move and its binding leaves a spare page: it pays for the next
+                // binding, or Take back returns it. Nothing else may come out of the ledger.
+                Assert.True((await Items.Give(ledger, page.Id, 1)).Succeeded);
+                Assert.True(Custody().Spare == 1);
+                Assert.True((await Items.TakeSlot(guest, payer.Backpack()!.First(s => LedgerPages.IsPage(s, page.Id)))).Succeeded);
+                var spent = await LedgerCirculation.LabBind(guest, page, Spawn.Inspect(ledger)!, Chests());
+                Assert.True(spent.Bound == 1 && Custody().Held == 2 && Paid() == 2 && Carried() == 0, $"A spare page bound {spent.Bound}.");
+                Assert.True((await Items.Give(ledger, page.Id, 1)).Succeeded);
+                var spareBack = await LedgerCirculation.LabTakeBack(guest, page, Spawn.Inspect(ledger)!);
+                Assert.True(spareBack.Moved == 1 && Carried() == 1 && Custody().Held == 2 && Custody().Spare == 0,
+                    $"Take back moved {spareBack.Moved}; {Custody().Held} held.");
+                var nothing = await LedgerCirculation.LabTakeBack(guest, page, Spawn.Inspect(ledger)!);
+                Assert.True(nothing.Status == StockStatus.NoMove && Custody().Held == 2, "Paid pages must stay in the ledger.");
+
+                links = LedgerCirculation.ReadBindings(Spawn.Inspect(ledger)!)!.Chests.ToList();
+                WorldData.Set(PagesKey, new PageFixture(template, Spawn.Inspect(ledger)!.Position, links.First(l => l.Paid).Id, Guid.Empty));
+                var saved = await Saves.Request();
+                Assert.True(saved.Success, saved.Error);
+                test.Log.Info($"pages: saved with {Custody().Held} pages held for {Paid()} paid bindings.");
+            }
+            finally
+            {
+                if (!Spawn.Destroy(guest)) test.Log.Warn("The stand-in character had already gone.");
+            }
+        }
+        catch (KilnUnavailableException e) { throw new InvalidOperationException(e.Message, e); }
+    }
+
+    [KilnTest(TimeoutSeconds = 60)]
+    public async Task PagesAndPaidBindingsSurviveRestart(TestContext test)
+    {
+        try
+        {
+            if (!WorldData.TryGet<PageFixture>(PagesKey, out var fixture)) Assert.Skip("Run PagesMoveIntoTheLedgerAndBack and restart the lab first.");
+            var saved = fixture!;
+            var page = LedgerCirculation.PageItem()!;
+            EntityId ledger = default;
+            await test.Until(() =>
+            {
+                ledger = Spawn.Find(saved.Template, saved.At, 0.5, 2).SingleOrDefault();
+                return !ledger.IsNone && Items.Read(ledger) is { Initialized: true };
+            }, TimeSpan.FromSeconds(15), "the saved page ledger");
+            var bindings = LedgerCirculation.ReadBindings(Spawn.Inspect(ledger)!);
+            var custody = LedgerCirculation.ReadCustody(ledger, page, bindings)!.Value;
+            Assert.True(bindings is { Chests.Count: 2 } && bindings.Chests.All(link => link.Paid) &&
+                bindings.Chests.Any(link => link.Id == saved.Paid) && custody.Held == 2 && custody.Spare == 0,
+                $"After restart: {bindings?.Chests.Count} bindings, {LedgerPages.PaidCount(bindings)} paid, {custody.Held} pages held.");
+        }
+        catch (KilnUnavailableException e) { throw new InvalidOperationException(e.Message, e); }
     }
 
     private static async Task<bool> NativeInteraction(TestContext test, EntityId guest, EntityId chest)

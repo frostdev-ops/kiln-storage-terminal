@@ -37,6 +37,7 @@ internal sealed partial class TerminalPanel(Func<LedgerRequest, bool> request, F
     private bool _stale;
     private bool _oversized;
     private int _relays;
+    private PageCounts _pages;
     private string _message = "";
     private bool _warn;
     private string _filter = "";
@@ -173,6 +174,7 @@ internal sealed partial class TerminalPanel(Func<LedgerRequest, bool> request, F
         _pending = null;
         _confirm = null;
         _relays = 0;
+        _pages = default;
         _selected = null;
         _message = _filter = "";
         _warn = false;
@@ -277,6 +279,8 @@ internal sealed partial class TerminalPanel(Func<LedgerRequest, bool> request, F
             if (!IsCurrentReading(snapshot.Number)) return;
             var pending = _pending!;
             _pending = null;
+            if (snapshot.Status is StockStatus.Nearby or StockStatus.NoPages or StockStatus.PageRoom or StockStatus.PageSlot)
+                _pages = snapshot.Pages;
             if (snapshot.Status == StockStatus.Nearby)
             {
                 _showNearby = true;
@@ -292,10 +296,14 @@ internal sealed partial class TerminalPanel(Func<LedgerRequest, bool> request, F
                 return;
             }
 
+            bool warn = snapshot.Status == StockStatus.NoMove;
             var message = snapshot.Status switch
             {
+                _ when pending.Action == LedgerAction.TakeBack => snapshot.Moved > 0
+                    ? $"{snapshot.Moved:N0} {(snapshot.Moved == 1 ? "item" : "items")} returned from the ledger to your backpack."
+                    : "Nothing was returned. Make room in your backpack and try again.",
                 _ when snapshot.Moved > 0 => TransferMessage(pending, snapshot.Moved),
-                StockStatus.Unbound => "Chest unbound.",
+                StockStatus.Unbound => UnbindMessage(snapshot.Refund, ref warn),
                 StockStatus.NoMove when pending.Action == LedgerAction.QuickStack =>
                     "No items deposited. The chest needs matching stacks with room.",
                 StockStatus.NoMove when pending.ItemAction == LedgerItemAction.DepositToEmpty =>
@@ -303,16 +311,17 @@ internal sealed partial class TerminalPanel(Func<LedgerRequest, bool> request, F
                 StockStatus.NoMove when pending.ItemAction == LedgerItemAction.Deposit =>
                     "Nothing deposited. Refresh to check your slot and available chest space.",
                 StockStatus.NoMove => "No items taken. The chest may be empty or your backpack full.",
-                _ when pending.Action == LedgerAction.BindNearby => "Chest bound.",
-                _ when pending.Action == LedgerAction.BindAllNearby => "Chest bindings updated.",
+                _ when pending.Action is LedgerAction.BindNearby or LedgerAction.BindAllNearby =>
+                    BindMessage(snapshot.Bound, snapshot.Skipped, ref warn),
                 _ => ""
             };
-            SetMessage(message, warning: snapshot.Status == StockStatus.NoMove);
+            SetMessage(message, warning: warn);
             if (pending.IsTransfer && _screen?.IsOpen != true && message.Length > 0)
                 Hud.Toast(message, snapshot.Moved > 0 ? ToastKind.Success : ToastKind.Info, 5);
 
             _ready = true;
             _canBind = snapshot.CanBind;
+            _pages = snapshot.Pages;
             AcceptReading(snapshot.Number);
             _stale = false;
             _oversized = snapshot.Status == StockStatus.TooLarge;
@@ -325,6 +334,28 @@ internal sealed partial class TerminalPanel(Func<LedgerRequest, bool> request, F
             if (_selected is { Id: var selected }) _selected = Array.Find(_filtered, row => row.Id == selected);
             if (_searchKeys) BuildLetters();
         }
+    }
+
+    private static string BindMessage(int bound, int skipped, ref bool warn)
+    {
+        var text = bound == 1 ? "Chest bound. One Ledger Page went into the ledger."
+            : $"{bound:N0} chests bound, one Ledger Page each.";
+        if (skipped <= 0) return text;
+        warn = true;
+        return $"{text} {skipped:N0} {(skipped == 1 ? "chest was" : "chests were")} skipped: not enough Ledger Pages.";
+    }
+
+    private static string UnbindMessage(PageRefund refund, ref bool warn)
+    {
+        warn = refund is PageRefund.Kept or PageRefund.Missing;
+        return refund switch
+        {
+            PageRefund.Returned => "Chest unbound. Its Ledger Page is back in your backpack.",
+            PageRefund.Free => "Chest unbound. It was bound before Ledger Pages, so no page returns.",
+            PageRefund.Missing => "Chest unbound. The ledger held no page for it.",
+            PageRefund.Kept => "Chest unbound. Your backpack filled up, so its page waits in the ledger. Use Take back.",
+            _ => "Chest unbound."
+        };
     }
 
     private bool IsCurrentReading(uint number) =>
@@ -346,6 +377,10 @@ internal sealed partial class TerminalPanel(Func<LedgerRequest, bool> request, F
         else if (status == StockStatus.AccessDenied)
         {
             _canBind = false;
+            CloseNearby();
+        }
+        else if (status is StockStatus.NoPages or StockStatus.PageSlot)
+        {
             CloseNearby();
         }
         else if (status == StockStatus.OpenOrdinaryChest)
@@ -373,6 +408,9 @@ internal sealed partial class TerminalPanel(Func<LedgerRequest, bool> request, F
             StockStatus.AccessDenied => action == LedgerAction.Read ? "You do not have access to this ledger."
                 : "Your permissions do not allow this action.",
             StockStatus.Full => "This ledger has reached its binding limit.",
+            StockStatus.NoPages => "Binding a chest uses one Ledger Page. Craft pages at the Carpenter’s Workbench from Paper and Wax.",
+            StockStatus.PageRoom => "Make room in your backpack for this chest’s Ledger Page, then unbind it.",
+            StockStatus.PageSlot => "The ledger’s page slot is full or holds other items. Use Take back first.",
             _ => command.IsTransfer ? "Transfers are unavailable right now." : "The Flame could not complete that reading."
         };
         SetMessage(moved > 0 ? $"{TransferMessage(command, moved)} {message}" : message, warning: true);
@@ -514,6 +552,7 @@ internal sealed partial class TerminalPanel(Func<LedgerRequest, bool> request, F
         LedgerAction.ScanNearby => "Finding chests…",
         LedgerAction.BindNearby or LedgerAction.BindAllNearby => "Binding chests…",
         LedgerAction.Unbind => "Unbinding chest…",
+        LedgerAction.TakeBack => "Taking back ledger items…",
         LedgerAction.TakeChest => "Moving items to your backpack…",
         LedgerAction.QuickStack => "Depositing matching items…",
         null when command.IsWithdrawal => "Withdrawing items…",
@@ -692,14 +731,25 @@ internal sealed partial class TerminalPanel(Func<LedgerRequest, bool> request, F
                 ui.TextWrapped("No unbound chests in reach. Connect a Flame Relay to extend it.");
                 return;
             }
-            if (_nearby.Length > 1 && ActionButton(ui, $"Bind all {_nearby.Length} shown", idle))
-                Send(LedgerAction.BindAllNearby);
+            int pages = BindablePages;
+            ui.TextWrapped(pages > 0
+                ? $"Each binding uses one Ledger Page. You have {pages:N0} to bind with."
+                : "Each binding uses one Ledger Page. Craft pages at the Carpenter’s Workbench from Paper and Wax.");
+            if (_nearby.Length > 1)
+            {
+                int able = Math.Min(pages, _nearby.Length);
+                var label = able >= _nearby.Length ? $"Bind all {_nearby.Length} shown" : $"Bind {able} of {_nearby.Length} shown";
+                if (ActionButton(ui, label + "###bind-all", idle && able > 0)) Send(LedgerAction.BindAllNearby);
+                if (_mouseDrag.Dragging is null && able < _nearby.Length)
+                    ui.Tooltip("Chests are bound in the order shown while your Ledger Pages last.");
+            }
         }
         else
         {
             using (ui.Font(UiFont.GameBold)) ui.Text(Gold, "Bound chests");
             ui.TextDisabled($"{_bindings.Count(row => row.Present):N0} of {_bindings.Length:N0} in reach");
             ui.TextDisabled($"{_relays:N0} connected {(_relays == 1 ? "relay" : "relays")}");
+            if (_canBind) DrawPages(ui, idle);
             if (_canBind && _bindings.Length < StockSnapshot.MaxBindings &&
                 ActionButton(ui, "Find chests", idle && !_stale))
                 Send(LedgerAction.ScanNearby);
@@ -734,7 +784,7 @@ internal sealed partial class TerminalPanel(Func<LedgerRequest, bool> request, F
             ui.Separator();
             ui.TextWrapped(chest.Name);
             ui.TextDisabled($"{chest.Distance / 10.0:0.#} m from ledger");
-            if (ActionButton(ui, "Bind chest", _pending is null && _canBind, small: true))
+            if (ActionButton(ui, "Bind chest", _pending is null && _canBind && BindablePages > 0, small: true))
                 Send(LedgerAction.BindNearby, chest.Entity);
         }
     }
@@ -747,11 +797,14 @@ internal sealed partial class TerminalPanel(Func<LedgerRequest, bool> request, F
             ui.Separator();
             ui.TextWrapped(chest.Name);
             if (!chest.Present) ui.TextDisabled("Out of reach");
+            if (!chest.Paid) ui.TextDisabled("Bound before Ledger Pages");
             bool actionable = _pending is null && !_stale;
             if (_confirm is { } confirmation && confirmation.Chest == chest.Id)
             {
                 bool taking = confirmation.Action == LedgerAction.TakeChest;
-                ui.TextWrapped(taking ? "Move all items that fit into your backpack?" : "Remove this binding?");
+                ui.TextWrapped(taking ? "Move all items that fit into your backpack?"
+                    : chest.Paid ? "Remove this binding and return its Ledger Page to your backpack?"
+                    : "Remove this binding? It was free, so no page returns.");
                 if (ActionButton(ui, taking ? "Take all items" : "Unbind chest", actionable, small: true))
                     Send(confirmation.Action, binding: chest.Id);
                 ui.SameLine();
@@ -772,6 +825,21 @@ internal sealed partial class TerminalPanel(Func<LedgerRequest, bool> request, F
             if (_canBind && ActionButton(ui, "Unbind", actionable, small: true))
                 _confirm = (chest.Id, LedgerAction.Unbind);
         }
+    }
+
+    private int BindablePages => _pages.Carried + _pages.Spare;
+
+    private void DrawPages(UiDraw ui, bool idle)
+    {
+        var line = $"Ledger Pages: {_pages.Carried:N0} in your backpack";
+        if (_pages.Spare > 0) line += $", {_pages.Spare:N0} spare in the ledger";
+        ui.TextDisabled(line);
+        if (_mouseDrag.Dragging is null && ui.ItemHovered)
+            ui.Tooltip("Binding a chest uses one Ledger Page. Unbinding returns it to your backpack.");
+        if (_pages.Spare <= 0 && _pages.Stored <= 0) return;
+        if (ActionButton(ui, "Take back", idle && !_stale, small: true)) Send(LedgerAction.TakeBack);
+        if (_mouseDrag.Dragging is null)
+            ui.Tooltip("Return spare Ledger Pages and anything else kept in the ledger to your backpack. Pages for bound chests stay.");
     }
 
     public void Dispose()
