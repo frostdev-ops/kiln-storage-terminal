@@ -15,7 +15,7 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("mod", type=Path)
     p.add_argument("--update", type=Path, action="append", required=True)
-    p.add_argument("--kiln-release", type=Path, required=True, help="Extracted dev.31.21 release directory with runtime/kilnctl and runtime/kilnctl.exe")
+    p.add_argument("--kiln-release", type=Path, required=True, help="Extracted Kiln release directory (the newest supported host) with runtime/kilnctl and runtime/kilnctl.exe")
     p.add_argument("--out", type=Path, required=True)
     args = p.parse_args()
     with ZipFile(args.mod) as z:
