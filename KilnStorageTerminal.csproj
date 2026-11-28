@@ -1,4 +1,4 @@
-<Project Sdk="Kiln.Sdk/0.2.0-dev.31.22">
+<Project Sdk="Kiln.Sdk/0.2.0-dev.31.30">
   <PropertyGroup>
     <KilnModId>kiln-storage-terminal</KilnModId>
     <KilnModName>Flamebound Ledger</KilnModName>

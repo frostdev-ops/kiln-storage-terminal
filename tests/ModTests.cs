@@ -25,7 +25,7 @@ public sealed class ModTests
             0, false, false, false, 0);
         var (available, result) = kiln.Run(() => (CheckedTransfers.Available,
             CheckedTransfers.Move(new(10), source, new(11), 2).Result));
-        // The 31.22 kit has no Items.MoveChecked; a newer kit has it but models no moves, so it answers false.
+        // The 31.30 kit has Items.MoveChecked but models no moves, so CheckedMovesAvailable answers false.
         Assert.False(available);
         Assert.Equal(ItemsStatus.Unavailable, result.Status);
         Assert.Equal(0, result.Done);

@@ -53,7 +53,7 @@ Individual drag, quick-move, split, and controller transfers use Kiln’s checke
 
 ## Build from source
 
-Use .NET 10 and the dev.31.22 Kiln CLI to build from source. The NuGet source is pinned to the matching MDK.
+Use .NET 10 and the dev.31.30 Kiln CLI to build from source. The NuGet source is pinned to the matching MDK.
 
 The packaged relay shader uses Kiln’s advanced particle hooks. When custom shaders are disabled, Kiln uses the same soft motes on a straight path. After editing `shaders/relay-drift.hlsl`, regenerate its packaged hook with `kiln-vfxcook shader build --mod .`.
 
