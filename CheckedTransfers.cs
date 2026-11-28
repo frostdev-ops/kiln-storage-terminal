@@ -2,8 +2,8 @@ using Kiln;
 
 namespace KilnStorageTerminal;
 
-// The MDK predates the checked-move overload. Bind the optional public runtime API once, retaining
-// the released SDK and the normal read-only terminal on clients and older servers.
+// Items.MoveChecked ships in Kiln 0.2.0-dev.31.30 (experimental in 31.x, so absent from the MDK's reference API).
+// Bind it once by reflection; on clients and older hosts the terminal stays read-only for single-item moves.
 internal static class CheckedTransfers
 {
     private delegate Task<MoveResult> MoveStack(EntityId from, InventorySlot expected, EntityId to,
@@ -24,6 +24,6 @@ internal static class CheckedTransfers
             return Submit(from, expected, to, count, destination);
 
         return Task.FromResult(new MoveResult(ItemsStatus.Unavailable, MoveKind.Stack, from, to, count, 0, 0, [],
-            "The host needs Kiln's checked inventory moves for terminal transfers.", 0, false, 0, false));
+            "The host needs Kiln 0.2.0-dev.31.30 or newer for terminal transfers.", 0, false, 0, false));
     }
 }

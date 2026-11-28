@@ -66,7 +66,7 @@ public sealed class KilnStorageTerminalMod : Mod
             if (CheckedTransfers.Available)
                 Log.Info("Ledger drag-and-drop is available on this host.");
             else
-                Log.Warn("Ledger drag-and-drop needs the checked inventory update on this host. Quick stack and Take all are available with stock Kiln.");
+                Log.Warn("Ledger drag-and-drop needs Kiln 0.2.0-dev.31.30 or newer on this host. Quick stack and Take all work on older Kiln.");
             _loggedTransferStatus = true;
         }
         if (Client.IsHosting && e.Guest == Client.LocalPlayer)

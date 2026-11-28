@@ -1,10 +1,8 @@
-# Flamebound Ledger 0.5.1
+# Flamebound Ledger 0.5.2
 
-- **New recipes.** The Flamebound Ledger is now a mid-game tome crafted at the Carpenter from 6 Paper, 4 Leather, 2 Bronze Bars, and 2 Amber. The Flame Relay is a copper conduit made at the Workbench from 2 Copper Bars, 2 Amber, and 1 Wax.
-- **Ledger Pages.** Craft pages at the Carpenter from 1 Paper and 1 Wax. Binding a chest sets one page into the ledger, and unbinding returns it to your backpack. **Bind all** binds as many chests as your pages allow, in the order shown, and says how many were skipped. If your backpack has no room for the page, the ledger keeps the binding until you make room.
-- **Your existing bindings stay free.** Chests bound in earlier versions keep working without pages. They are marked in the ledger, and unbinding them returns no page.
-- **Take back.** Spare pages, and items the ledger kept from much older versions, can be taken back from the chest panel. The game will not let you pick up a ledger while it holds pages.
+- **Drag-and-drop without a host setup.** Moving single items between the ledger and your backpack now uses the checked inventory moves built into Kiln 0.2.0-dev.31.30. The separate host setup from 0.5.1 is gone, so there is nothing extra to install on a solo game, a hosted world or a dedicated server.
+- **Clearer messages on older Kiln.** If the host runs an older Kiln, the ledger says which Kiln version drag-and-drop needs. Binding, Ledger Pages, Quick stack, and Take all still work there.
 
-**Download** `kiln-storage-terminal-0.5.1.zip` and import it into the Kiln Launcher. This release needs **Kiln 0.2.0-dev.31.22 or newer**. The host and joining players need the same mod version.
+**Download** `kiln-storage-terminal-0.5.2.zip` and import it into the Kiln Launcher. This release needs **Kiln 0.2.0-dev.31.30** or newer. The host and joining players need the same mod version.
 
-**Drag-and-drop** · Moving single items between the ledger and your backpack needs Kiln 0.2.0-dev.31.30 or newer on the host, and Flamebound Ledger 0.5.2 will require it. Binding, Ledger Pages, Quick stack, and Take all work on any supported Kiln. The separate host setup offered earlier has been withdrawn.
+If you installed the 0.5.1 host setup, installing Kiln 0.2.0-dev.31.30 writes Kiln's own copies of both files, so there is nothing to roll back. You can delete the `.ledger-checked-moves-backup` folder it left in your game or server folder.

@@ -318,7 +318,7 @@ public sealed class LedgerPlacementChecks
     [KilnTest(TimeoutSeconds = 30)]
     public async Task CheckedHostPreservesSlotWitness(TestContext test)
     {
-        Assert.True(CheckedTransfers.Available, "The checked inventory service must be installed on this test host.");
+        Assert.True(CheckedTransfers.Available, "This test host must run Kiln 0.2.0-dev.31.30 or newer.");
         var at = await FindBase(test);
         EntityId a = default, b = default;
         try
