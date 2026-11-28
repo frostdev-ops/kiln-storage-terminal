@@ -5,6 +5,6 @@
 - **Your existing bindings stay free.** Chests bound in earlier versions keep working without pages. They are marked in the ledger, and unbinding them returns no page.
 - **Take back.** Spare pages, and items the ledger kept from much older versions, can be taken back from the chest panel. The game will not let you pick up a ledger while it holds pages.
 
-**Download** `kiln-storage-terminal-0.5.1.zip` and import it into the Kiln Launcher. This release needs **Kiln 0.2.0-dev.31.22**. The host and joining players need the same mod version.
+**Download** `kiln-storage-terminal-0.5.1.zip` and import it into the Kiln Launcher. This release needs **Kiln 0.2.0-dev.31.22 or newer**. The host and joining players need the same mod version.
 
-**Hosting** · On stock Kiln dev.31.22, use `flamebound-ledger-host-setup-0.5.1.zip` from this release to enable individual drag-and-drop transfers in solo, locally hosted, and dedicated games. Close the hosting game or server first. The installer checks the exact Kiln build and keeps originals for rollback. Binding, Ledger Pages, Quick stack, and Take all work without it. [Host setup instructions](https://github.com/frostdev-ops/kiln-storage-terminal/blob/main/host-update/HOST-SETUP.md)
+**Drag-and-drop** · Moving single items between the ledger and your backpack needs Kiln 0.2.0-dev.31.30 or newer on the host, and Flamebound Ledger 0.5.2 will require it. Binding, Ledger Pages, Quick stack, and Take all work on any supported Kiln. The separate host setup offered earlier has been withdrawn.
