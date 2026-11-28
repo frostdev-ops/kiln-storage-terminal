@@ -243,7 +243,7 @@ internal sealed partial class TerminalPanel
         if (_mouseDrag.Dragging is null) ui.Tooltip("Withdraw the selected stored item into the selected backpack slot.");
         var caption = !BagMatchesReading
             ? Environment.TickCount64 - _sentAt >= 8000 ? "Backpack refresh incomplete. Refresh to try again." : "Refreshing backpack…"
-            : !bag.TransfersAvailable ? "Item transfers need Kiln 0.2.0-dev.31.30 or newer on the host."
+            : !bag.TransfersAvailable ? "Item transfers are not available on this host right now."
             : _focusedBag.Length > 0 ? _focusedBag
             : _selectedBag is { } selected ? BagLabel(selected) : "Select a slot or drop an item onto it.";
         DrawInventoryCaption(ui, caption);
