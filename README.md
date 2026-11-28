@@ -47,7 +47,7 @@ The ledger and relay share carved limestone, bronze, and amber. Both models and 
 
 ## Install
 
-The release targets **Kiln 0.2.0-dev.31.30** or newer. Import and enable the same release of the mod on the host and all clients, then restart the session. The Kiln launcher cooks the original models and textures locally. [Kiln runtime](https://github.com/frostdev-ops/kiln/releases/tag/v0.2.0-dev.31.30) · [Flamebound Ledger releases](https://github.com/frostdev-ops/kiln-storage-terminal/releases)
+The release targets **Kiln 0.2.0-dev.31.30** or newer. The Kiln 0.2.0-dev.32 beta 1 test build is based on 0.2.0-dev.31.24 and does not load it. Import and enable the same release of the mod on the host and all clients, then restart the session. The Kiln launcher cooks the original models and textures locally. [Kiln runtime](https://github.com/frostdev-ops/kiln/releases/tag/v0.2.0-dev.31.30) · [Flamebound Ledger releases](https://github.com/frostdev-ops/kiln-storage-terminal/releases)
 
 Individual drag, quick-move, split, and controller transfers use Kiln’s checked inventory moves on the host, which ship in Kiln itself from 0.2.0-dev.31.30. Joining players need nothing extra. The host checks that the selected item, quantity, and gear instance still match when the move executes. If a slot changed while you dragged, it refuses the transfer. Quick stack, Take all, binding, and Ledger Pages use the stock Kiln inventory service.
 
