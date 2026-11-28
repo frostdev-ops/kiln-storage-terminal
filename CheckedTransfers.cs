@@ -2,8 +2,9 @@ using Kiln;
 
 namespace KilnStorageTerminal;
 
-// Items.MoveChecked ships in Kiln 0.2.0-dev.31.30 (experimental in 31.x, so absent from the MDK's reference API).
-// Bind it once by reflection; on clients and older hosts the terminal stays read-only for single-item moves.
+// Items.MoveChecked and Items.CheckedMovesAvailable ship in Kiln 0.2.0-dev.31.30, after the MDK this mod builds against
+// (in 31.x they carry [Experimental("KILNX033")], which only affects direct calls). Bind them once by reflection; on
+// clients and older hosts the terminal stays read-only for single-item moves.
 internal static class CheckedTransfers
 {
     private delegate Task<MoveResult> MoveStack(EntityId from, InventorySlot expected, EntityId to,
@@ -15,6 +16,9 @@ internal static class CheckedTransfers
     private static readonly Func<bool>? IsReady = typeof(Items).GetProperty("CheckedMovesAvailable")
         ?.GetMethod?.CreateDelegate<Func<bool>>();
 
+    // This Kiln has checked moves (0.2.0-dev.31.30 or newer), whether or not they work right now.
+    internal static bool Installed => Submit != null && IsReady != null;
+
     internal static bool Available => Submit != null && IsReady?.Invoke() == true;
 
     internal static Task<MoveResult> Move(EntityId from, InventorySlot expected, EntityId to, int count,
@@ -24,6 +28,7 @@ internal static class CheckedTransfers
             return Submit(from, expected, to, count, destination);
 
         return Task.FromResult(new MoveResult(ItemsStatus.Unavailable, MoveKind.Stack, from, to, count, 0, 0, [],
-            "The host needs Kiln 0.2.0-dev.31.30 or newer for terminal transfers.", 0, false, 0, false));
+            Installed ? "Kiln's checked inventory moves are not available on this host right now."
+                : "The host needs Kiln 0.2.0-dev.31.30 or newer for terminal transfers.", 0, false, 0, false));
     }
 }

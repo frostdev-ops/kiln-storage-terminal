@@ -17,6 +17,22 @@ public sealed class ModTests
     }
 
     [Fact]
+    public void WithoutCheckedMovesTransfersAreUnavailable()
+    {
+        using var kiln = new KilnHarness();
+        kiln.Step();
+        var source = new InventorySlot(SlotId.Of(new(8), 0), new(7), 5, default, 0, null, InventoryCategory.Generic,
+            0, false, false, false, 0);
+        var (available, result) = kiln.Run(() => (CheckedTransfers.Available,
+            CheckedTransfers.Move(new(10), source, new(11), 2).Result));
+        // The 31.22 kit has no Items.MoveChecked; a newer kit has it but models no moves, so it answers false.
+        Assert.False(available);
+        Assert.Equal(ItemsStatus.Unavailable, result.Status);
+        Assert.Equal(0, result.Done);
+        Assert.Contains(CheckedTransfers.Installed ? "not available" : "0.2.0-dev.31.30", result.Message);
+    }
+
+    [Fact]
     public void PlayerWithoutInventoryAccessGetsNoStock()
     {
         using var kiln = new KilnHarness();
