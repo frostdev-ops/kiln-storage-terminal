@@ -38,7 +38,7 @@ internal sealed record LedgerParticlePulse(WorldPosition Viewer, LedgerParticleF
             var origin = ReadOffset(ref r, eye, RelayFlame.FlowSendRadius);
             var rotation = new Quaternion(r.Single(), r.Single(), r.Single(), r.Single());
             float speed = r.Single();
-            if (!(Math.Abs(rotation.LengthSquared() - 1) < .01f) || !(speed > 0 && speed <= 2))
+            if (!(Math.Abs(rotation.LengthSquared() - 1) < .01f) || !(speed > 0 && speed <= RelayFlame.MaxSpeed))
                 throw new NetFormatException("Invalid ledger particle path.");
             paths[i] = new(origin, rotation, speed);
         }

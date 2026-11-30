@@ -6,14 +6,19 @@ namespace KilnStorageTerminal;
 internal sealed class RelayFlame
 {
     internal const int ViewDistance = 36;
+    // The longest link a mote follows: a relay's 12 m hop, or a chest at the most chest reach a host may set (16 m).
+    internal const int LongestLink = LedgerRules.MaxChestReach > LedgerReach.RelayRadius
+        ? LedgerRules.MaxChestReach : LedgerReach.RelayRadius;
     // Network recipients are measured from the raised emitter. Keep the ground-level
     // visibility decision valid even for a viewer directly below the far end of a link.
     internal const float GlowSendRadius = ViewDistance + 1;
-    internal const float FlowSendRadius = ViewDistance + LedgerReach.RelayRadius + 2;
+    internal const float FlowSendRadius = ViewDistance + LongestLink + 2;
     internal const int PulseMs = 3600;
     // The stock sprite follows the link in this time. The hook uses the same time
     // to recover link length and fits each mote's own flight within the budget.
     internal const float FlightSeconds = 8f;
+    // The fastest mote a client accepts: the longest link plus room for the emitters' heights, in the flight time.
+    internal const float MaxSpeed = (LongestLink + 4) / FlightSeconds;
     // Model-space heights at the centres of the relay crystal and the ledger's
     // raised flame seal, from the Blender sources in art/.
     internal const double CrystalHeight = .72;
@@ -163,7 +168,7 @@ internal sealed class RelayFlame
         orientation = Quaternion.Identity;
         speed = 0;
         double gap = edge.From.DistanceTo(edge.To);
-        if (!double.IsFinite(gap) || gap < .01 || gap > LedgerReach.RelayRadius + .001) return false;
+        if (!double.IsFinite(gap) || gap < .01 || gap > LongestLink + .001) return false;
 
         var receiver = Raised(edge.To, heights.GetValueOrDefault(edge.To, ChestHeight));
         var delta = new Vector3((float)(receiver.X - origin.X), (float)(receiver.Y - origin.Y), (float)(receiver.Z - origin.Z));

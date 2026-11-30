@@ -46,7 +46,33 @@ public sealed class RelayFlameTests
     public void CoincidentAndUnlinkedPointsNeverSpawnTravellingEffects()
     {
         Assert.False(RelayFlame.Flight(new(new(0, 0, 0), new(0, 0, 0)), NoProps, out _, out _, out _));
-        Assert.False(RelayFlame.Flight(new(new(0, 0, 0), new(0, 0, 12.5)), NoProps, out _, out _, out _));
+        Assert.False(RelayFlame.Flight(new(new(0, 0, 0), new(0, 0, RelayFlame.LongestLink + .5)), NoProps, out _, out _, out _));
+    }
+
+    // 0.6.0: a host's chest reach goes up to 16 m, past the 12 m relay link, so a chest link can be the longest one.
+    [Fact]
+    public void ChestLinksAtTheLongestHostReachCarryMotesToViewersAtTheVisibilityBoundary()
+    {
+        Assert.Equal(LedgerRules.MaxChestReach, RelayFlame.LongestLink);
+        WorldPosition chest = new(0, 0, 0), ledger = new(0, 0, LedgerRules.MaxChestReach);
+        var reach = new LedgerReach(ledger, [], chestRadius: LedgerRules.MaxChestReach);
+        Assert.Equal(new RelayEdge(chest, ledger), reach.ChestEdge(chest));
+        var heights = new Dictionary<WorldPosition, double> { [ledger] = RelayFlame.SealHeight };
+        Assert.True(RelayFlame.Flight(new(chest, ledger), heights, out var origin, out var rotation, out float speed));
+
+        // A viewer just inside the view distance of the ledger end, beyond it: the farthest one the mote is sent to.
+        WorldPosition eye = new(0, 0, LedgerRules.MaxChestReach + RelayFlame.ViewDistance - .01);
+        Assert.True(RelayFlame.InView(new(chest, ledger), eye));
+        var write = new NetWriter();
+        new LedgerParticlePulse(eye, [new(origin, rotation, speed)], []).Encode(write);
+        var read = new NetReader(write.WrittenSpan);
+        var pulse = LedgerParticlePulse.Decode(ref read);
+        Assert.InRange(pulse.Flights.Single().Origin.DistanceTo(origin), 0, .0001);
+        Assert.Equal(speed, pulse.Flights.Single().Speed);
+
+        write.Clear();
+        new LedgerParticlePulse(eye, [new(origin, rotation, RelayFlame.MaxSpeed * 1.01f)], []).Encode(write);
+        Assert.Throws<NetFormatException>(() => { var r = new NetReader(write.WrittenSpan); LedgerParticlePulse.Decode(ref r); });
     }
 
     [Fact]
