@@ -10,7 +10,8 @@
       },
       "placement": { "inBase": true, "on": "floor" },
       "recipe": {
-        "station": "0x4da88f73",
+        "station": "0xc86873f9",
+        "menuGroup": "0xc86873f9/a8419106-81c9-46e8-86ea-ef45c884ba21",
         "needs": {
           "Material_T2_Copper_Bar": 2,
           "Material_T2_Amber": 2,

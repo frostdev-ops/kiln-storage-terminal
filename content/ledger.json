@@ -63,7 +63,8 @@
       {
         "guid": "641cf44f-668f-57e5-a39a-1a0eddc6ff2a",
         "name": "kiln-storage-terminal.flamebound-ledger.recipe",
-        "station": "0xbddd74e6",
+        "station": "0xc86873f9",
+        "menuGroup": "0xc86873f9/a8419106-81c9-46e8-86ea-ef45c884ba21",
         "inputs": [
           {
             "item": "Material_T4_Paper",
@@ -92,7 +93,8 @@
       {
         "guid": "23755a3c-57e6-5977-bc3c-429ac78296fc",
         "name": "kiln-storage-terminal.ledger-page.recipe",
-        "station": "0xbddd74e6",
+        "station": "0xc86873f9",
+        "menuGroup": "0xc86873f9/cf73af1a-9618-422f-ba2f-32a332a23787",
         "inputs": [
           {
             "item": "Material_T4_Paper",
