@@ -39,7 +39,7 @@ internal sealed partial class LedgerCirculation
     {
         StockSnapshot Notice(StockStatus status) => StockSnapshot.Notice(request.Number, status);
         if (!sender.IsPlayer || request.Action is not (LedgerAction.BindNearby or LedgerAction.BindAllNearby or
-                LedgerAction.Unbind or LedgerAction.TakeBack))
+                LedgerAction.Unbind or LedgerAction.UnbindAll or LedgerAction.TakeBack))
             return Notice(StockStatus.AccessDenied);
         if (!_visits.TryGetValue(sender, out var visit) || visit.Token != request.Visit || visit.Ledger.Entity != request.Ledger)
             return Notice(StockStatus.OpenLedger);
@@ -70,10 +70,12 @@ internal sealed partial class LedgerCirculation
                 StockSnapshot result = request.Action switch
                 {
                     LedgerAction.Unbind => await Unbind(payer, visit.Ledger, request.Binding, request.Number),
+                    LedgerAction.UnbindAll => await UnbindAll(payer, visit.Ledger, request.Number),
                     LedgerAction.TakeBack => await TakeBack(payer, visit.Ledger, request.Number),
                     _ => await BindCandidates(payer, visit, request),
                 };
-                if (result.Status is not (StockStatus.Ready or StockStatus.Unbound or StockStatus.Moved or StockStatus.NoMove))
+                if (result.Status is not (StockStatus.Ready or StockStatus.Unbound or StockStatus.UnboundAll or StockStatus.Moved or
+                    StockStatus.NoMove))
                     return Inspect(visit.Ledger) is { } still ? result with { Pages = CountPages(sender, still, ReadBindings(still)) } : result;
                 // A change written for a reader who has since left is kept; only the reply needs a current reader.
                 status = ValidateReader(sender, visit, out ledger, out home, out canBind);
@@ -136,7 +138,7 @@ internal sealed partial class LedgerCirculation
             if (check == StockStatus.Full) full = true;
             if (check == StockStatus.Ready) eligible.Add(candidate);
         }
-        int room = StockSnapshot.MaxBindings - (bindings?.Chests.Count ?? 0);
+        int room = LedgerRules.MaxBindings - (bindings?.Chests.Count ?? 0);
         if (eligible.Count > room) eligible.RemoveRange(Math.Max(0, room), eligible.Count - Math.Max(0, room));
         if (eligible.Count == 0) return Notice(full || room <= 0 ? StockStatus.Full : StockStatus.OpenOrdinaryChest);
 
@@ -225,6 +227,44 @@ internal sealed partial class LedgerCirculation
         return Notice(StockStatus.Unbound) with { Refund = refund };
     }
 
+    // Unbind all (0.6.0): removes every binding, then returns one page for each paid one, as single unbinds do. It is
+    // refused while the backpack has no room for all of those pages; a page the backpack refuses in the meantime stays in
+    // the ledger as a spare page (Take back returns it). Pages beyond the paid bindings were spares already and stay.
+    [RequiresCapability("kiln.saves")]
+    [RequiresCapability("kiln.spawn")]
+    [RequiresCapability("kiln.items")]
+    [RequiresCapability("items.move")]
+    [RequiresCapability("stations.read")]
+    private static async Task<StockSnapshot> UnbindAll(PagePayer payer, Witness ledgerWitness, uint number)
+    {
+        StockSnapshot Notice(StockStatus status) => StockSnapshot.Notice(number, status);
+        if (Inspect(ledgerWitness) is not { } ledger) return Notice(StockStatus.OpenLedger);
+        var bindings = ReadBindings(ledger);
+        if (bindings is not { Chests.Count: > 0 }) return Notice(StockStatus.UnboundAll);
+        if (ReadCustody(ledger.Entity, payer.Page, bindings) is not { } custody || payer.Backpack() is not { } bag)
+            return Notice(StockStatus.Unavailable);
+        int chests = bindings.Chests.Count;
+        int owed = Math.Min(LedgerPages.PaidCount(bindings), custody.Held);
+        if (LedgerPages.Room(bag, payer.Page.Id, StackSize(payer.Page)) < owed)
+            return Notice(StockStatus.PageRoom) with { Skipped = Math.Min(owed, StockSnapshot.MaxBindings) };
+
+        bindings.Chests.Clear();
+        EntityData.Set(ledger.Entity, BindingsKey, bindings);
+        int returned = 0;
+        for (int attempt = 0; attempt < 16 && returned < owed; attempt++)
+        {
+            if (Items.Read(ledger.Entity)?.Slots.LastOrDefault(slot => slot.Category == InventoryCategory.Generic &&
+                    LedgerPages.IsPage(slot, payer.Page.Id)) is not { } source) break;
+            int count = Math.Min(source.Count, owed - returned);
+            var result = CheckedTransfers.Available
+                ? await CheckedTransfers.Move(ledger.Entity, source, payer.Entity, count)
+                : await Items.Move(ledger.Entity, source.Slot, payer.Entity, count);
+            returned += Math.Max(0, result.Done);
+            if (!result.Succeeded || result.Done == 0) break;
+        }
+        return Notice(StockStatus.UnboundAll) with { Bound = chests, Moved = returned, Skipped = owed - returned };
+    }
+
     // Returns spare pages and anything else kept in the ledger's own inventory (items from versions before 0.4).
     // The pages that pay for current bindings stay.
     [RequiresCapability("kiln.saves")]
@@ -286,6 +326,13 @@ internal sealed partial class LedgerCirculation
     [RequiresCapability("stations.read")]
     internal static Task<StockSnapshot> LabTakeBack(EntityId payer, ItemInfo page, EntityInfo ledger) =>
         TakeBack(new(payer, page), WitnessOf(ledger), 1);
+    [RequiresCapability("kiln.saves")]
+    [RequiresCapability("kiln.spawn")]
+    [RequiresCapability("kiln.items")]
+    [RequiresCapability("items.move")]
+    [RequiresCapability("stations.read")]
+    internal static Task<StockSnapshot> LabUnbindAll(EntityId payer, ItemInfo page, EntityInfo ledger) =>
+        UnbindAll(new(payer, page), WitnessOf(ledger), 1);
     private static Witness WitnessOf(EntityInfo info) => new(info.Entity, info.Template!.Value, info.SpawnTime, info.Position,
         Capabilities.Is("identity.entities") ? EntityRef.Of(info.Entity) : default);
 #endif

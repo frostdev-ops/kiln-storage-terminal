@@ -40,6 +40,11 @@ internal static class LedgerPages
         backpack.Any(slot => slot.Category == InventoryCategory.Generic && !slot.IsEquipped &&
             (slot.IsEmpty || IsPage(slot, page) && slot.Count < stackSize));
 
+    // How many pages the backpack can take: empty slots hold a full stack, page stacks their free space.
+    internal static long Room(IEnumerable<InventorySlot> backpack, ItemId page, int stackSize) =>
+        backpack.Where(slot => slot.Category == InventoryCategory.Generic && !slot.IsEquipped)
+            .Sum(slot => slot.IsEmpty ? stackSize : IsPage(slot, page) ? Math.Max(0, stackSize - slot.Count) : 0L);
+
     // The ledger has one usable slot (genericSlotCount 1). Pages in any of its slots count as held.
     internal static Custody Read(IReadOnlyList<InventorySlot> ledger, ItemId page, int stackSize, int paid)
     {

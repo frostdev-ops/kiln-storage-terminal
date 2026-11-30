@@ -144,7 +144,7 @@ internal sealed partial class TerminalPanel
         using (ui.Font(UiFont.GameBold)) ui.Text(Gold, split.FromDrop ? "Move items" : "Split stack");
         var stock = split.Source.Stock;
         var bag = split.Source.Backpack;
-        ui.ItemIconTrimmed(split.Source.Item, 40 * scale);
+        ui.ItemIconTrimmed(split.Source.Face, 40 * scale);
         ui.SameLine();
         DrawInventoryCaption(ui, stock?.Name ?? BagLabel(bag!.Value));
         ui.TextDisabled(stock is null ? "Move to bound storage"

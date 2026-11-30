@@ -24,14 +24,13 @@ internal sealed partial class LedgerCirculation
     internal BackpackSnapshot[] Backpack(EntityId sender, Guid token, StockSnapshot stock, int byteLimit)
     {
         BackpackSnapshot[] empty = [BackpackSnapshot.Empty(stock.Number)];
-        if (stock.Status is not (StockStatus.Ready or StockStatus.Moved or StockStatus.NoMove or StockStatus.Unbound or StockStatus.TooLarge))
-            return empty;
+        if (!StockSnapshot.HasRows(stock.Status) && stock.Status != StockStatus.TooLarge) return empty;
         try
         {
             if (!_visits.TryGetValue(sender, out var visit) || visit.Token != token ||
                 ValidateReader(sender, visit, out _, out _, out _) != StockStatus.Ready ||
                 BackpackSlots(sender) is not { } slots) return empty;
-            var rows = slots.Select(BackpackRow.Of).ToArray();
+            var rows = slots.Select(slot => BackpackRow.Of(slot, LedgerItemFaces.Shown)).ToArray();
             var response = new BackpackSnapshot(stock.Number, CheckedTransfers.Available, rows);
             return response.Split(byteLimit);
         }

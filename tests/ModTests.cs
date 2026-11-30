@@ -25,7 +25,7 @@ public sealed class ModTests
             0, false, false, false, 0);
         var (available, result) = kiln.Run(() => (CheckedTransfers.Available,
             CheckedTransfers.Move(new(10), source, new(11), 2).Result));
-        // The 31.30 kit has Items.MoveChecked but models no moves, so CheckedMovesAvailable answers false.
+        // The kit has Items.MoveChecked but models no moves, so CheckedMovesAvailable answers false.
         Assert.False(available);
         Assert.Equal(ItemsStatus.Unavailable, result.Status);
         Assert.Equal(0, result.Done);
@@ -106,13 +106,13 @@ public sealed class ModTests
     {
         var stock = new Dictionary<ItemId, long> { [new(1)] = 9, [new(2)] = 3 };
         BindingRow[] bindings = [new(Guid.NewGuid(), "Tools", true)];
-        var small = StockSnapshot.FromStock(8, stock, 60, bindings, true, StockStatus.Ready);
+        var small = StockSnapshot.FromStock(8, stock, 72, bindings, true, StockStatus.Ready);
         Assert.Equal(StockStatus.TooLarge, small.Status);
         Assert.Empty(small.Rows);
         Assert.Equal(bindings, small.Bindings);
 
         stock[new(2)] = 0;
-        var fits = StockSnapshot.FromStock(8, stock, 60, bindings, true, StockStatus.Ready);
+        var fits = StockSnapshot.FromStock(8, stock, 72, bindings, true, StockStatus.Ready);
         Assert.Equal(StockStatus.Ready, fits.Status);
         Assert.Equal(new StockRow(new(1), 9), Assert.Single(fits.Rows));
     }
@@ -121,8 +121,9 @@ public sealed class ModTests
     public void MinimumChannelBudgetKeepsAllNamedChestsActionable()
     {
         var name = string.Concat(Enumerable.Repeat("🔥灰", 10));
-        var bindings = Enumerable.Range(0, StockSnapshot.MaxBindings)
-            .Select(i => new BindingRow(Guid.NewGuid(), name, i % 2 == 0)).ToArray();
+        // The default limit of 32 at Kiln's smallest message limit (1 KiB). Larger limits need a larger message limit.
+        var bindings = Enumerable.Range(0, LedgerRules.DefaultBindings)
+            .Select(i => new BindingRow(Guid.NewGuid(), name, i % 2 == 0, Missing: i % 4 == 1)).ToArray();
         var stock = new Dictionary<ItemId, long> { [new(1)] = 19 };
         var result = StockSnapshot.FromStock(3, stock, 1024, bindings, true, StockStatus.Ready);
         var writer = new NetWriter();
@@ -133,7 +134,8 @@ public sealed class ModTests
         Assert.True(received.CanBind);
         Assert.Equal(StockStatus.Ready, received.Status);
         Assert.Equal(19, Assert.Single(received.Rows).Count);
-        Assert.Equal(bindings.Select(link => (link.Id, link.Present)), received.Bindings.Select(link => (link.Id, link.Present)));
+        Assert.Equal(bindings.Select(link => (link.Id, link.Present, link.Missing)),
+            received.Bindings.Select(link => (link.Id, link.Present, link.Missing)));
         Assert.All(received.Bindings, link =>
         {
             Assert.EndsWith("…", link.Name);

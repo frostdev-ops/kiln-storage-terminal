@@ -22,7 +22,7 @@ internal static class LedgerTerrainSurvey
             for (int i = 0; i < heights.Length; i++)
             {
                 if (i > 0 && i % SamplesPerTick == 0) await nextTick();
-                int radius = i < LedgerRangeSnapshot.SamplesPerRing ? LedgerReach.ChestRadius : LedgerReach.RelayRadius;
+                int radius = snapshot.RingRadius(i);
                 heights[i] = SampleHeight(ledger, radius, i % LedgerRangeSnapshot.SamplesPerRing);
                 if (heights[i] != LedgerRangeSnapshot.NoGround) found = true;
             }

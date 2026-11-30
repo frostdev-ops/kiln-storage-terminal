@@ -56,7 +56,7 @@ internal sealed class LedgerRangeOverlay : IDisposable
             {
                 var center = centers[index];
                 var chestGround = index == 0 && !ground.IsEmpty ? ground[..LedgerRangeSnapshot.SamplesPerRing] : default;
-                DrawRing(frame.World, center, LedgerReach.ChestRadius, chestGround, relayLink: false, scale);
+                DrawRing(frame.World, center, active.Snapshot.ChestRadius, chestGround, relayLink: false, scale);
                 if (index != focus && index != 0) continue;
                 if (index == 0) drewLedger = true;
                 var relayGround = index == 0 && !ground.IsEmpty ? ground[LedgerRangeSnapshot.SamplesPerRing..] : default;
@@ -64,7 +64,7 @@ internal sealed class LedgerRangeOverlay : IDisposable
             }
             if (!drewLedger && centers[0].DistanceTo(frame.Camera.Pivot) <= ViewRadius)
             {
-                DrawRing(frame.World, centers[0], LedgerReach.ChestRadius,
+                DrawRing(frame.World, centers[0], active.Snapshot.ChestRadius,
                     ground.IsEmpty ? default : ground[..LedgerRangeSnapshot.SamplesPerRing], relayLink: false, scale);
                 DrawRing(frame.World, centers[0], LedgerReach.RelayRadius,
                     ground.IsEmpty ? default : ground[LedgerRangeSnapshot.SamplesPerRing..], relayLink: true, scale);
@@ -140,7 +140,8 @@ internal sealed class LedgerRangeOverlay : IDisposable
         frame.Draw.Text(center, top + 7 * scale, title, Text, font, TextAlign.Center);
         if (withinView)
         {
-            frame.Draw.Text(center - 121 * scale, top + 26 * scale, "6 m chest reach", ChestColor, font, TextAlign.Center);
+            frame.Draw.Text(center - 121 * scale, top + 26 * scale, $"{active.Snapshot.ChestRadius} m chest reach", ChestColor, font,
+                TextAlign.Center);
             frame.Draw.Text(center + 121 * scale, top + 26 * scale, "12 m relay reach", RelayColor, font, TextAlign.Center);
         }
         else frame.Draw.Text(center, top + 26 * scale, "Move closer to the ledger or a connected relay.", Text, font, TextAlign.Center);

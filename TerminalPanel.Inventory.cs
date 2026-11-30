@@ -74,7 +74,7 @@ internal sealed partial class TerminalPanel
         foreach (var row in snapshot.Rows)
         {
             if (row.Item.IsNone || _bagNames.ContainsKey(row.Item)) continue;
-            _bagNames[row.Item] = Items.DisplayName(row.Item) ?? $"0x{row.Item.Value:x8}";
+            _bagNames[row.Item] = ItemName(row.Face);
             // A joined client has no item catalog. Let its host decide capacity.
             if (Client.IsHosting && Items.Available && Items.Get(row.Item) is { } item)
                 _bagStackLimits[row.Item] = item.IsGear ? 1 : Math.Max(1, item.MaxStack);
@@ -199,7 +199,7 @@ internal sealed partial class TerminalPanel
             {
                 float inset = 6 * scale;
                 ui.SetCursor(view.X + icon.Left - view.ScreenX + inset, view.Y + icon.Top - view.ScreenY + inset);
-                ui.ItemIconTrimmed(source.Item, Math.Max(1, icon.Right - icon.Left - 2 * inset));
+                ui.ItemIconTrimmed(source.Face, Math.Max(1, icon.Right - icon.Left - 2 * inset));
                 DrawQuantity(ui, icon, source.AmountLabel, scale);
             }
         }
@@ -305,7 +305,7 @@ internal sealed partial class TerminalPanel
         }
         if (rect.Hovered && _mouseDrag.Dragging is null)
             ui.Tooltip($"Slot {index + 1}: {BagLabel(slot)}" + (CanDeposit(slot) ? TransferShortcuts : ""));
-        if (!slot.Item.IsNone) DrawSlotArt(ui, slot.Item, slot.Count, rect, x, y, side, scale);
+        if (!slot.Item.IsNone) DrawSlotArt(ui, slot.Face, slot.Count, rect, x, y, side, scale);
         if (_mouseDrag.Dragging?.Backpack?.Slot == slot.Slot) DimLiftedSlot(ui, rect, scale);
     }
 

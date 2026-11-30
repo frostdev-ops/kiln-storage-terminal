@@ -95,8 +95,9 @@ internal sealed partial class LedgerCirculation
     internal LedgerRangeSnapshot ReadRange(EntityId sender, LedgerRangeRequest request)
     {
         var status = SurveyAccess(sender, request, begin: true, out var position, out var home);
-        return home is null ? LedgerRangeSnapshot.Notice(request.Number, status) :
-            new(request.Number, StockStatus.Ready, LedgerReach.Read(position, home).Centers.ToArray());
+        if (home is null) return LedgerRangeSnapshot.Notice(request.Number, status);
+        var reach = LedgerReach.Read(position, home);
+        return new(request.Number, StockStatus.Ready, reach.Centers.ToArray()) { ChestRadius = reach.ChestRadius };
     }
 
     // Terrain collection can span frames. Verify the reader again before returning the completed survey.
@@ -202,7 +203,7 @@ internal sealed partial class LedgerCirculation
             return StockSnapshot.Notice(number, StockStatus.Unavailable);
 
         var bound = bindings?.Chests.Select(chest => chest.Id).ToHashSet() ?? [];
-        var limit = StockSnapshot.MaxBindings - bound.Count;
+        var limit = LedgerRules.MaxBindings - bound.Count;
         if (limit <= 0) return StockSnapshot.Notice(number, StockStatus.Full);
         var candidates = new List<(EntityInfo Info, double Distance, string Name)>();
         foreach (var entity in Bases.Chests(home))
@@ -231,7 +232,10 @@ internal sealed partial class LedgerCirculation
             rows.Add(new(info.Entity, candidate.Name, (ushort)Math.Round(candidate.Distance * 10)));
         }
         visit.Candidates = witnesses.ToArray();
-        return StockSnapshot.Notice(number, StockStatus.Nearby) with { Candidates = rows.ToArray(), Relays = reach.RelayCount };
+        return StockSnapshot.Notice(number, StockStatus.Nearby) with
+        {
+            Candidates = rows.ToArray(), Relays = reach.RelayCount, Reach = reach.ChestRadius
+        };
     }
 
     internal async Task<StockSnapshot> Transfer(EntityId sender, LedgerRequest request, int byteLimit)
@@ -367,7 +371,7 @@ internal sealed partial class LedgerCirculation
             if (links?.Chests.Any(link => link.Id == existing.Id) == true) return StockStatus.AlreadyBound;
             mark = existing;
         }
-        return (links?.Chests.Count ?? 0) >= StockSnapshot.MaxBindings ? StockStatus.Full : StockStatus.Ready;
+        return (links?.Chests.Count ?? 0) >= LedgerRules.MaxBindings ? StockStatus.Full : StockStatus.Ready;
     }
 
     // Writes one binding. Paid bindings are written only after their page is in the ledger (LedgerPages).
@@ -402,16 +406,24 @@ internal sealed partial class LedgerCirculation
     {
         var counts = new Dictionary<ItemId, long>();
         if (links is null || links.Chests.Count == 0)
-            return StockSnapshot.FromStock(number, counts, byteLimit, [], canBind, status) with { Relays = reach?.RelayCount ?? 0 };
+            return StockSnapshot.FromStock(number, counts, byteLimit, [], canBind, status) with
+            {
+                Relays = reach?.RelayCount ?? 0, Reach = reach?.ChestRadius ?? LedgerRules.ChestReach
+            };
 
         var targets = links.Chests.ToDictionary(link => link.Id);
         var seen = new Dictionary<Guid, string>();
+        // Chests that are still placed where they were bound, in reach or not. A binding whose chest is not among them
+        // was picked up or destroyed (a chest placed again is a new placement): it shows as missing, not out of reach.
+        var placed = new HashSet<Guid>();
         foreach (var entity in EntityData.Entities)
         {
             if (!EntityData.TryGet<ChestMark>(entity, ChestKey, out var mark) || !targets.TryGetValue(mark.Id, out var link) ||
                 seen.ContainsKey(mark.Id) || Spawn.Inspect(entity) is not { Template: { } template } info ||
-                link.Template != template || !IsStorageChest(template) || !SamePlacement(mark.SpawnTime, mark.Position, info) ||
-                Bases.Of(entity)?.Id != home || reach?.Covers(info.Position) == false ||
+                link.Template != template || !IsStorageChest(template) || !SamePlacement(mark.SpawnTime, mark.Position, info))
+                continue;
+            placed.Add(mark.Id);
+            if (Bases.Of(entity)?.Id != home || reach?.Covers(info.Position) == false ||
                 Items.Read(entity) is not { Initialized: true, IsPlayer: false, IsNpc: false } inventory)
                 continue;
             var name = Items.ContainerNamesAvailable ? Items.ContainerName(entity) : null;
@@ -419,9 +431,12 @@ internal sealed partial class LedgerCirculation
             AddStacks(counts, inventory.Slots);
             if (seen.Count == targets.Count) break;
         }
-        var rows = links.Chests.Select(link => new BindingRow(link.Id,
-            seen.GetValueOrDefault(link.Id, link.Name), seen.ContainsKey(link.Id), link.Paid)).ToArray();
-        return StockSnapshot.FromStock(number, counts, byteLimit, rows, canBind, status) with { Relays = reach?.RelayCount ?? 0 };
+        var rows = links.Chests.Select(link => new BindingRow(link.Id, seen.GetValueOrDefault(link.Id, link.Name),
+            seen.ContainsKey(link.Id), link.Paid, Missing: !placed.Contains(link.Id))).ToArray();
+        return StockSnapshot.FromStock(number, counts, byteLimit, rows, canBind, status, LedgerItemFaces.Shown) with
+        {
+            Relays = reach?.RelayCount ?? 0, Reach = reach?.ChestRadius ?? LedgerRules.ChestReach
+        };
     }
 
     internal static void AddStacks(Dictionary<ItemId, long> counts, IEnumerable<InventorySlot> slots)

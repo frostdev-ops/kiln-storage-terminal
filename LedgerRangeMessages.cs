@@ -23,15 +23,19 @@ internal sealed record LedgerRangeSnapshot(uint Number, StockStatus Status, Worl
     internal const int SamplesPerRing = 24;
     internal const int SampleCount = 2 * SamplesPerRing;
     internal const short NoGround = short.MinValue;
-    // Number, status, center count, full ledger position, relay XYZ offsets, and two sampled rings.
-    internal const int MaxBytes = (6 + 24 + 12 * LedgerReach.MaxRelays + 1 + 2 * SampleCount + 3) & ~3;
+    // Number, status, center count, chest reach, full ledger position, relay XYZ offsets, and two sampled rings.
+    internal const int MaxBytes = (7 + 24 + 12 * LedgerReach.MaxRelays + 1 + 2 * SampleCount + 3) & ~3;
     internal short[] GroundHeights { get; init; } = [];
+    /// <summary>The host's chest reach in metres (<see cref="LedgerRules.ChestReach"/>): the inner ring's radius.</summary>
+    internal int ChestRadius { get; init; } = LedgerRules.ChestReach;
+
+    internal int RingRadius(int sample) => sample < SamplesPerRing ? ChestRadius : LedgerReach.RelayRadius;
 
     internal static LedgerRangeSnapshot Notice(uint number, StockStatus status) => new(number, status, []);
 
     public void Encode(NetWriter writer)
     {
-        writer.UInt32(Number).Byte((byte)Status).Byte(checked((byte)Centers.Length));
+        writer.UInt32(Number).Byte((byte)Status).Byte(checked((byte)Centers.Length)).Byte(checked((byte)ChestRadius));
         if (Centers.Length > 0)
         {
             var ledger = Centers[0];
@@ -53,7 +57,9 @@ internal sealed record LedgerRangeSnapshot(uint Number, StockStatus Status, Worl
         var number = reader.UInt32();
         var status = (StockStatus)reader.Byte();
         var count = reader.Byte();
-        if (!Enum.IsDefined(status) || count > LedgerReach.MaxRelays + 1 || (status == StockStatus.Ready) != (count > 0))
+        int chestRadius = reader.Byte();
+        if (!Enum.IsDefined(status) || count > LedgerReach.MaxRelays + 1 || (status == StockStatus.Ready) != (count > 0) ||
+            chestRadius is < LedgerRules.MinChestReach or > LedgerRules.MaxChestReach)
             throw new NetFormatException("Invalid range snapshot.");
 
         var centers = new WorldPosition[count];
@@ -80,13 +86,13 @@ internal sealed record LedgerRangeSnapshot(uint Number, StockStatus Status, Worl
         for (int i = 0; i < heights.Length; i++)
         {
             var height = reader.Int16();
-            var radius = i < SamplesPerRing ? LedgerReach.ChestRadius : LedgerReach.RelayRadius;
+            var radius = i < SamplesPerRing ? chestRadius : LedgerReach.RelayRadius;
             if (height != NoGround && Math.Abs((int)height) >= radius * 100)
                 throw new NetFormatException("Invalid range terrain height.");
             heights[i] = height;
         }
         LedgerWire.End(ref reader);
-        return new(number, status, centers) { GroundHeights = heights };
+        return new(number, status, centers) { GroundHeights = heights, ChestRadius = chestRadius };
     }
 
     private static bool Finite(WorldPosition position) =>

@@ -14,7 +14,10 @@ public sealed class KilnStorageTerminalMod : Mod
 
     public override void OnLoad()
     {
-        _channel = Network.Channel("kiln-storage-terminal:ledger", "7", maxMessageBytes: StockSnapshot.MaxBytes)
+        // The host's rules (binding limit, chest reach). Each reading carries them, so a joined player's copy is unused.
+        LedgerRules.Settings = Config.Register<LedgerServerSettings>(ConfigKind.Server).Value;
+        // "8" (0.6.0): bindings say when their chest is missing, readings carry the host's rules and the shown item.
+        _channel = Network.Channel("kiln-storage-terminal:ledger", "8", maxMessageBytes: StockSnapshot.MaxBytes)
             .Register<LedgerRequest>((q, ctx) => _ = ReplyStock(ctx, q.Visit, () => Read(ctx.Player, q, ctx.Channel.MaxMessageBytes)), NetDirection.ToServer)
             .Register<LedgerItemRequest>((q, ctx) => _ = ReplyStock(ctx, q.Visit, () => _ledger.TransferItem(ctx.Player, q, ctx.Channel.MaxMessageBytes)), NetDirection.ToServer)
             .Register<LedgerRangeRequest>((q, ctx) => _ = ReplyRange(ctx, q), NetDirection.ToServer)
@@ -93,13 +96,14 @@ public sealed class KilnStorageTerminalMod : Mod
         request.Action switch
         {
             LedgerAction.TakeChest or LedgerAction.QuickStack => _ledger.Transfer(player, request, limit),
-            LedgerAction.BindNearby or LedgerAction.BindAllNearby or LedgerAction.Unbind or LedgerAction.TakeBack =>
+            LedgerAction.BindNearby or LedgerAction.BindAllNearby or LedgerAction.Unbind or LedgerAction.UnbindAll or
+                LedgerAction.TakeBack =>
                 _ledger.ChangeBindings(player, request, limit),
             _ => Task.FromResult(_ledger.Handle(player, request, limit))
         };
 
-    private static bool HasInventory(StockSnapshot result) => result.Status is StockStatus.Ready or StockStatus.Moved
-        or StockStatus.NoMove or StockStatus.Unbound or StockStatus.TooLarge;
+    private static bool HasInventory(StockSnapshot result) =>
+        StockSnapshot.HasRows(result.Status) || result.Status == StockStatus.TooLarge;
 
     private async Task ReplyStock(NetContext ctx, Guid visit, Func<Task<StockSnapshot>> read)
     {
@@ -188,6 +192,7 @@ public sealed class KilnStorageTerminalMod : Mod
 
     public override void OnUnload()
     {
+        LedgerRules.Settings = new();
         _ledger.Clear();
         Context.Tick.Pre -= TickFlame;
         _flame.Clear();

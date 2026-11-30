@@ -3,7 +3,7 @@ using Kiln;
 
 namespace KilnStorageTerminal;
 
-internal enum LedgerAction : byte { Read, Unbind, ScanNearby, BindNearby, BindAllNearby, TakeChest, QuickStack, TakeBack }
+internal enum LedgerAction : byte { Read, Unbind, ScanNearby, BindNearby, BindAllNearby, TakeChest, QuickStack, TakeBack, UnbindAll }
 
 internal readonly record struct LedgerRequest(uint Number, LedgerAction Action, EntityId Ledger,
     EntityId Chest = default, Guid Binding = default, Guid Visit = default) : INetMessage<LedgerRequest>
@@ -61,11 +61,21 @@ internal enum StockStatus : byte
     Ready, OutsideBase, AccessDenied, Unavailable, TooLarge, Busy, OpenLedger,
     OpenOrdinaryChest, Bound, AlreadyBound, Full, Unbound, Nearby, Moved, NoMove, MoveRefused, BackpackRoom,
     // Ledger Pages (0.5.1): no page to bind with, no backpack room for an unbind's page, the ledger's page slot in use.
-    NoPages, PageRoom, PageSlot
+    NoPages, PageRoom, PageSlot,
+    // Unbind all (0.6.0): every binding removed (Bound = chests, Moved = pages returned, Skipped = pages left as spares).
+    UnboundAll
 }
 
-internal readonly record struct StockRow(ItemId Item, long Count);
-internal readonly record struct BindingRow(Guid Id, string Name, bool Present, bool Paid = false);
+/// <summary>One item of the bound chests. <see cref="Shown"/> is the item the game shows for it (a building shape as its
+/// Construction Hammer, a brush as its Decay or Overgrowth Tool), none when it is the item itself.</summary>
+internal readonly record struct StockRow(ItemId Item, long Count, ItemId Shown = default)
+{
+    internal ItemId Face => Shown.IsNone ? Item : Shown;
+}
+
+/// <summary>A bound chest. <see cref="Present"/>: the ledger reaches it. <see cref="Missing"/>: it is gone from the base
+/// (picked up or destroyed); a chest that is there but beyond reach is neither.</summary>
+internal readonly record struct BindingRow(Guid Id, string Name, bool Present, bool Paid = false, bool Missing = false);
 internal readonly record struct NearbyRow(EntityId Entity, string Name, ushort Distance);
 
 internal sealed record StockSnapshot(uint Number, StockStatus Status, StockRow[] Rows, BindingRow[] Bindings,
@@ -80,26 +90,31 @@ internal sealed record StockSnapshot(uint Number, StockStatus Status, StockRow[]
     internal PageRefund Refund { get; init; }
     /// <summary>The reader's pages, spare pages in the ledger and other stacks kept in it (only for binders).</summary>
     internal PageCounts Pages { get; init; }
+    /// <summary>The host's binding limit and chest reach in metres (<see cref="LedgerRules"/>), for the reader's view.</summary>
+    internal int Limit { get; init; } = LedgerRules.MaxBindings;
+    internal int Reach { get; init; } = LedgerRules.ChestReach;
     internal const int MaxRows = 4096;
-    internal const int MaxBindings = 32;
+    /// <summary>The most bindings any ledger can hold (the host's limit is at most this).</summary>
+    internal const int MaxBindings = LedgerRules.MaxBindingsCap;
     internal const int MaxNameBytes = 80;
-    internal const int HeaderBytes = 24;
-    internal const int RowBytes = 12;
-    internal const int MaxBytes = (HeaderBytes + MaxRows * RowBytes + MaxBindings * (26 + 2 * MaxNameBytes) + 3) & ~3;
+    internal const int HeaderBytes = 26;
+    internal const int RowBytes = 16;
+    internal const int MaxBytes = (HeaderBytes + MaxRows * RowBytes + MaxBindings * (27 + 2 * MaxNameBytes) + 3) & ~3;
 
     internal static StockSnapshot Notice(uint number, StockStatus status) => new(number, status, [], [], false);
 
     public void Encode(NetWriter w)
     {
         w.UInt32(Number).Byte((byte)Status).Bool(CanBind).Byte(checked((byte)Bindings.Length));
-        foreach (var link in Bindings) w.Guid(link.Id).String(link.Name).Bool(link.Present).Bool(link.Paid);
+        foreach (var link in Bindings) w.Guid(link.Id).String(link.Name).Bool(link.Present).Bool(link.Paid).Bool(link.Missing);
         w.Byte(checked((byte)Candidates.Length));
         foreach (var nearby in Candidates) w.Entity(nearby.Entity).UInt16(nearby.Distance).String(nearby.Name);
         w.Int32(Moved).Byte(checked((byte)Relays));
         w.Byte(checked((byte)Bound)).Byte(checked((byte)Skipped)).Byte((byte)Refund)
             .UInt16(Clamp(Pages.Carried)).UInt16(Clamp(Pages.Spare)).UInt16(Clamp(Pages.Stored));
+        w.Byte(checked((byte)Limit)).Byte(checked((byte)Reach));
         w.UInt16(checked((ushort)Rows.Length));
-        foreach (var row in Rows) w.UInt32(row.Item.Value).Int64(row.Count);
+        foreach (var row in Rows) w.UInt32(row.Item.Value).Int64(row.Count).UInt32(row.Shown.Value);
     }
 
     public static StockSnapshot Decode(ref NetReader r)
@@ -111,7 +126,10 @@ internal sealed record StockSnapshot(uint Number, StockStatus Status, StockRow[]
         if (!Enum.IsDefined(status) || links > MaxBindings) throw new NetFormatException("Invalid ledger snapshot.");
         var bindings = new BindingRow[links];
         for (var i = 0; i < bindings.Length; i++)
-            bindings[i] = new(r.Guid(), r.String(MaxNameBytes), r.Bool(), r.Bool());
+        {
+            bindings[i] = new(r.Guid(), r.String(MaxNameBytes), r.Bool(), r.Bool(), r.Bool());
+            if (bindings[i].Present && bindings[i].Missing) throw new NetFormatException("Invalid bound chest.");
+        }
 
         var candidates = r.Byte();
         if (candidates > MaxBindings || (status != StockStatus.Nearby && candidates != 0))
@@ -131,29 +149,37 @@ internal sealed record StockSnapshot(uint Number, StockStatus Status, StockRow[]
         var pages = new PageCounts(r.UInt16(), r.UInt16(), r.UInt16());
         if (bound > MaxBindings || skipped > MaxBindings || !Enum.IsDefined(refund) || refund == PageRefund.NoRoom)
             throw new NetFormatException("Invalid page counts.");
+        int limit = r.Byte(), reach = r.Byte();
+        if (limit is < 1 or > MaxBindings || reach is < LedgerRules.MinChestReach or > LedgerRules.MaxChestReach)
+            throw new NetFormatException("Invalid ledger rules.");
         var count = r.UInt16();
-        if (count > MaxRows || (status is not (StockStatus.Ready or StockStatus.Unbound or StockStatus.Moved or StockStatus.NoMove) && count != 0)
+        if (count > MaxRows || (!HasRows(status) && count != 0)
             || r.Remaining < count * RowBytes || r.Remaining > count * RowBytes + 3)
             throw new NetFormatException("Invalid ledger stock.");
 
         var rows = new StockRow[count];
         for (var i = 0; i < rows.Length; i++)
         {
-            var row = new StockRow(new ItemId(r.UInt32()), r.Int64());
-            if (row.Item.IsNone || row.Count <= 0) throw new NetFormatException("Invalid ledger entry.");
+            var row = new StockRow(new ItemId(r.UInt32()), r.Int64(), new ItemId(r.UInt32()));
+            if (row.Item.IsNone || row.Count <= 0 || row.Shown == row.Item) throw new NetFormatException("Invalid ledger entry.");
             rows[i] = row;
         }
         LedgerWire.End(ref r);
         return new(number, status, rows, bindings, canBind)
         {
-            Candidates = nearby, Moved = moved, Relays = relays, Bound = bound, Skipped = skipped, Refund = refund, Pages = pages
+            Candidates = nearby, Moved = moved, Relays = relays, Bound = bound, Skipped = skipped, Refund = refund, Pages = pages,
+            Limit = limit, Reach = reach
         };
     }
+
+    /// <summary>Statuses whose reply carries the ledger's contents.</summary>
+    internal static bool HasRows(StockStatus status) => status is StockStatus.Ready or StockStatus.Unbound or
+        StockStatus.Moved or StockStatus.NoMove or StockStatus.UnboundAll;
 
     private static ushort Clamp(int count) => (ushort)Math.Clamp(count, 0, ushort.MaxValue);
 
     internal static StockSnapshot FromStock(uint number, IReadOnlyDictionary<ItemId, long> stock, int byteLimit,
-        BindingRow[] bindings, bool canBind, StockStatus status)
+        BindingRow[] bindings, bool canBind, StockStatus status, Func<ItemId, ItemId>? shown = null)
     {
         var limit = Math.Min(byteLimit, MaxBytes) & ~3;
         var packet = new StockSnapshot(number, status, [], bindings, canBind);
@@ -163,7 +189,7 @@ internal sealed record StockSnapshot(uint Number, StockStatus Status, StockRow[]
         {
             // Kiln clamps the channel to the host's configured message limit (as low as
             // 1 KiB). Keep every chest actionable, even if its displayed name must be shorter.
-            const int fixedBytesPerBinding = 16 + 1 + 1 + 1; // GUID, length prefix, presence and paid flags
+            const int fixedBytesPerBinding = 16 + 1 + 1 + 1 + 1; // GUID, length prefix, presence, paid and missing flags
             if (bindings.Length == 0) return Notice(number, StockStatus.TooLarge);
             int nameBytes = (limit - HeaderBytes) / bindings.Length - fixedBytesPerBinding;
             if (nameBytes < 3) return Notice(number, StockStatus.TooLarge);
@@ -179,7 +205,8 @@ internal sealed record StockSnapshot(uint Number, StockStatus Status, StockRow[]
             if (item.IsNone || count <= 0) continue;
             if (rows.Count >= MaxRows || header.Length + (rows.Count + 1) * RowBytes > limit)
                 return packet with { Status = StockStatus.TooLarge };
-            rows.Add(new(item, count));
+            var face = shown?.Invoke(item) ?? default;
+            rows.Add(new(item, count, face == item ? default : face));
         }
         return packet with { Rows = rows.ToArray() };
     }

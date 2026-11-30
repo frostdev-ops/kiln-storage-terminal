@@ -7,7 +7,6 @@ internal readonly record struct RelayEdge(WorldPosition From, WorldPosition To);
 
 internal sealed class LedgerReach
 {
-    internal const int ChestRadius = 6;
     internal const int RelayRadius = 12;
     internal const int MaxRelays = 64;
     internal const string RelayTemplate = "kiln-storage-terminal.flame-relay.prop";
@@ -16,9 +15,12 @@ internal sealed class LedgerReach
     internal IReadOnlyList<WorldPosition> Centers => _centers;
     internal IReadOnlyList<RelayEdge> Edges { get; }
     internal int RelayCount => _centers.Length - 1;
+    /// <summary>How far the ledger and each relay reach chests: the host's <see cref="LedgerRules.ChestReach"/>.</summary>
+    internal int ChestRadius { get; }
 
-    internal LedgerReach(WorldPosition ledger, IEnumerable<WorldPosition> relays)
+    internal LedgerReach(WorldPosition ledger, IEnumerable<WorldPosition> relays, int? chestRadius = null)
     {
+        ChestRadius = Math.Clamp(chestRadius ?? LedgerRules.ChestReach, LedgerRules.MinChestReach, LedgerRules.MaxChestReach);
         var candidates = new HashSet<WorldPosition>(relays);
         candidates.Remove(ledger);
         var joined = new List<WorldPosition> { ledger };

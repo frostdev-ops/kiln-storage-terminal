@@ -98,7 +98,7 @@ public sealed class LedgerItemTransferTests
         var initial = Enumerable.Range(0, BackpackSnapshot.MaxRows).Select(i =>
             new BackpackRow(SlotId.Of(new((uint)(100 + i/8)), i % 8), Wood, 1, new((uint)(2000+i)), (ulong)(16+i))).ToArray();
         var parts = new BackpackSnapshot(9, true, initial).Split(1024);
-        Assert.InRange(parts.Length, 2, 8);
+        Assert.InRange(parts.Length, 2, BackpackSnapshot.MaxParts);
         var assembler = new BackpackAssembler();
         for (int i = parts.Length - 1; i >= 0; i--)
         {

@@ -72,7 +72,7 @@ internal sealed partial class TerminalPanel
             }
         }
         if (_mouseDrag.Dragging is null)
-            ui.Tooltip(available ? "Follow the 6 m chest and 12 m relay guides in the world for 45 seconds."
+            ui.Tooltip(available ? $"Follow the {_reach} m chest and {LedgerReach.RelayRadius} m relay guides in the world for 45 seconds."
                 : "World drawing is unavailable on this Kiln client.");
     }
 

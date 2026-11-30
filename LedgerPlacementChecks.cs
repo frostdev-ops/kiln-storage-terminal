@@ -546,6 +546,88 @@ public sealed class LedgerPlacementChecks
         catch (KilnUnavailableException e) { throw new InvalidOperationException(e.Message, e); }
     }
 
+    // 0.6.0: a picked-up chest reads as missing (one beyond reach does not), the host's chest reach applies, unbind all
+    // waits for backpack room and then returns every paid page, and tools show as the game shows them. A fresh fixture
+    // each run, removed at the end.
+    [KilnTest(TimeoutSeconds = 120)]
+    public async Task UnbindAllReturnsPagesAndMissingChestsReadMissing(TestContext test)
+    {
+        var placed = new List<EntityId>();
+        EntityId guest = default;
+        var rules = LedgerRules.Settings;
+        try
+        {
+            ItemId Id(string name) => Items.Lookup(name) is { } info && info.Name == name ? info.Id : default;
+            var hammer = Id(LedgerItemFaces.Hammer);
+            Assert.True(!hammer.IsNone && LedgerItemFaces.Shown(Id("Blueprint_Terrain_05m")) == hammer,
+                $"Blueprint_Terrain_05m shows as {LedgerItemFaces.Shown(Id("Blueprint_Terrain_05m"))}, not the hammer {hammer}.");
+            Assert.True(LedgerItemFaces.Shown(Id("Building_Decay_Shape_Big")) == Id(LedgerItemFaces.DecayTool),
+                "Building_Decay_Shape_Big must show as the Decay Tool.");
+            Assert.True(LedgerItemFaces.Shown(hammer) == hammer && LedgerItemFaces.Shown(Wood) == Wood, "Tools and wood show as themselves.");
+            test.Log.Info($"faces: flags of Blueprint_Terrain_05m 0x{Items.Get(Id("Blueprint_Terrain_05m"))!.Flags:x}, " +
+                $"Building_Decay_Shape_Big 0x{Items.Get(Id("Building_Decay_Shape_Big"))!.Flags:x}, hammer 0x{Items.Get(hammer)!.Flags:x}");
+
+            var page = LedgerCirculation.PageItem();
+            Assert.True(page is not null, "The Ledger Page item is not in the item registry.");
+            var at = await FindBase(test);
+            WorldPosition Row(int x) => new(at.X + x, at.Y, at.Z - 8);
+            var ledger = Build.PlaceProp(GetTemplate(), Row(0), options: InBase);
+            var near = Build.PlaceProp(Ordinary, Row(2), options: InBase);
+            var far = Build.PlaceProp(Ordinary, Row(-4), options: InBase);
+            var gone = Build.PlaceProp(Ordinary, Row(-2), options: InBase);
+            placed.AddRange([ledger, near, far, gone]);
+            await test.Until(() => placed.All(id => !id.IsNone && Items.Read(id) is { Initialized: true }), TimeSpan.FromSeconds(10),
+                "the unbind-all fixture's containers");
+            guest = await Spawn.Entity("1_Player", Row(1), options: new() { Flags = SpawnFlags.Transient });
+            Assert.True(!guest.IsNone, "The stand-in character could not be spawned");
+            var payer = new LedgerCirculation.PagePayer(guest, page!);
+            await test.Until(() => payer.Backpack() is { Length: > 0 }, TimeSpan.FromSeconds(10), "the stand-in's backpack");
+            int Carried() => LedgerPages.Carried(payer.Backpack()!, page!.Id);
+            LedgerCirculation.LedgerBindings? Bindings() => LedgerCirculation.ReadBindings(Spawn.Inspect(ledger)!);
+            int Held() => LedgerCirculation.ReadCustody(ledger, page!, Bindings())!.Value.Held;
+            Assert.True((await Items.Give(guest, page!.Id, 3)).Succeeded);
+            var bound = await LedgerCirculation.LabBind(guest, page, Spawn.Inspect(ledger)!,
+                new[] { near, far, gone }.Select(id => Spawn.Inspect(id)!));
+            Assert.True(bound.Bound == 3 && Carried() == 0 && Held() == 3, $"Bind gave {bound.Status}, bound {bound.Bound}.");
+
+            // The chest at 4 m is beyond a 3 m reach (but there); the picked-up one is missing.
+            Assert.True(Spawn.Destroy(gone), "The chest to pick up could not be removed.");
+            await test.Until(() => Spawn.Inspect(gone) is null, TimeSpan.FromSeconds(5), "the removed chest to go");
+            LedgerRules.Settings = new() { ChestReach = 3 };
+            var home = Bases.Of(ledger)!;
+            var reading = LedgerCirculation.Snapshot(1, StockSnapshot.MaxBytes, home.Id, Bindings(), true,
+                reach: LedgerReach.Read(Spawn.Inspect(ledger)!.Position, home));
+            var rows = Bindings()!.Chests.Select(link => reading.Bindings.Single(row => row.Id == link.Id)).ToArray();
+            test.Log.Info("missing: " + string.Join(", ", rows.Select(row => $"present {row.Present} missing {row.Missing}")));
+            Assert.True(reading.Reach == 3 && rows[0] is { Present: true, Missing: false } && rows[1] is { Present: false, Missing: false } &&
+                rows[2] is { Present: false, Missing: true }, "Expected: near in reach, far out of reach, the removed chest missing.");
+            LedgerRules.Settings = rules;
+
+            // No room for three pages: refused, nothing changes. Then all three return.
+            int filled = 0;
+            while (filled < 64 && (await Items.Give(guest, Wood, 100000)).Done > 0) filled++;
+            var refused = await LedgerCirculation.LabUnbindAll(guest, page, Spawn.Inspect(ledger)!);
+            Assert.True(refused.Status == StockStatus.PageRoom && refused.Skipped == 3 && Bindings()!.Chests.Count == 3 && Held() == 3,
+                $"A full backpack gave {refused.Status}, needs {refused.Skipped}, {Bindings()!.Chests.Count} bindings, {Held()} held.");
+            foreach (var wood in payer.Backpack()!.Where(slot => slot.Item == Wood).Take(2).ToArray())
+                Assert.True((await Items.TakeSlot(guest, wood)).Succeeded);
+            var all = await LedgerCirculation.LabUnbindAll(guest, page, Spawn.Inspect(ledger)!);
+            Assert.True(all.Status == StockStatus.UnboundAll && all.Bound == 3 && all.Moved == 3 && all.Skipped == 0 &&
+                Carried() == 3 && Held() == 0 && Bindings() is { Chests.Count: 0 },
+                $"Unbind all gave {all.Status}: {all.Bound} chests, {all.Moved} returned, {all.Skipped} kept; {Carried()} carried, {Held()} held.");
+            var again = await LedgerCirculation.LabUnbindAll(guest, page, Spawn.Inspect(ledger)!);
+            Assert.True(again.Status == StockStatus.UnboundAll && again.Bound == 0 && Carried() == 3, "A repeated unbind all returns nothing.");
+        }
+        catch (KilnUnavailableException e) { throw new InvalidOperationException(e.Message, e); }
+        finally
+        {
+            LedgerRules.Settings = rules;
+            if (!guest.IsNone) Spawn.Destroy(guest);
+            foreach (var id in placed)
+                if (!id.IsNone && Spawn.Inspect(id) is not null) Spawn.Destroy(id);
+        }
+    }
+
     private static async Task<bool> NativeInteraction(TestContext test, EntityId guest, EntityId chest)
     {
         const string component = "InteractionOfferRuntime";

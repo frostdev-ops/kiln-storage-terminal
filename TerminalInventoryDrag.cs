@@ -11,6 +11,8 @@ internal sealed class TerminalInventoryDrag
         bool Split = false)
     {
         internal ItemId Item => Stock is { } stock ? new(stock.Id) : Backpack!.Value.Item;
+        /// <summary>The item to draw: what the game shows for <see cref="Item"/>.</summary>
+        internal ItemId Face => Stock is { } stock ? stock.Icon : Backpack!.Value.Face;
 
         internal string AmountLabel
         {

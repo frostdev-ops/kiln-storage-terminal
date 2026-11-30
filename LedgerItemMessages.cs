@@ -31,18 +31,28 @@ internal readonly record struct LedgerItemRequest(uint Number, LedgerItemAction 
     }
 }
 
-internal readonly record struct BackpackRow(SlotId Slot, ItemId Item, int Count, EntityId ItemEntity, ulong Stamp)
+/// <summary>A backpack slot. <see cref="Shown"/>: the item the game shows for it (see <see cref="StockRow"/>), none when it is
+/// the item itself.</summary>
+internal readonly record struct BackpackRow(SlotId Slot, ItemId Item, int Count, EntityId ItemEntity, ulong Stamp,
+    ItemId Shown = default)
 {
+    internal ItemId Face => Shown.IsNone ? Item : Shown;
+
     internal static bool ValidSlot(SlotId slot) => !slot.Inventory.IsNone && slot.Index < 8 &&
         slot == SlotId.Of(slot.Inventory, slot.Index);
 
-    internal static BackpackRow Of(InventorySlot slot) =>
-        new(slot.Slot, slot.Item, slot.Count, slot.ItemEntity, slot.Ref.Entity.Serial);
+    internal static BackpackRow Of(InventorySlot slot, Func<ItemId, ItemId>? shown = null)
+    {
+        var face = slot.IsEmpty || shown is null ? default : shown(slot.Item);
+        return new(slot.Slot, slot.Item, slot.Count, slot.ItemEntity, slot.Ref.Entity.Serial, face == slot.Item ? default : face);
+    }
 }
 
 internal sealed record BackpackSnapshot(uint Number, bool TransfersAvailable, BackpackRow[] Rows) : INetMessage<BackpackSnapshot>
 {
     internal const int MaxRows = 32 * 8; // Items.Read returns at most 32 eight-slot pages.
+    // A full backpack at Kiln's smallest message limit (1 KiB) takes nine parts since rows carry their shown item (0.6.0).
+    internal const int MaxParts = 16;
     internal bool Readable { get; init; } = true;
     internal byte Part { get; init; }
     internal byte Parts { get; init; } = 1;
@@ -53,12 +63,12 @@ internal sealed record BackpackSnapshot(uint Number, bool TransfersAvailable, Ba
     {
         int limit = byteLimit & ~3;
         const int header = 10;
-        if (limit < header + 28) throw new ArgumentOutOfRangeException(nameof(byteLimit));
+        if (limit < header + 32) throw new ArgumentOutOfRangeException(nameof(byteLimit));
         var slices = new List<BackpackRow[]>();
         int start = 0, used = header;
         for (int i = 0; i < Rows.Length; ++i)
         {
-            int bytes = Rows[i].Item.IsNone ? 12 : 28;
+            int bytes = Rows[i].Item.IsNone ? 12 : 32;
             if (used + bytes > limit)
             {
                 slices.Add(Rows[start..i]);
@@ -78,7 +88,7 @@ internal sealed record BackpackSnapshot(uint Number, bool TransfersAvailable, Ba
         foreach (var row in Rows)
         {
             w.UInt64(row.Slot.Value).UInt32(row.Item.Value);
-            if (!row.Item.IsNone) w.Int32(row.Count).Entity(row.ItemEntity).UInt64(row.Stamp);
+            if (!row.Item.IsNone) w.Int32(row.Count).Entity(row.ItemEntity).UInt64(row.Stamp).UInt32(row.Shown.Value);
         }
     }
 
@@ -89,7 +99,7 @@ internal sealed record BackpackSnapshot(uint Number, bool TransfersAvailable, Ba
         bool readable = r.Bool();
         byte part = r.Byte(), parts = r.Byte();
         int count = r.UInt16();
-        if (parts is 0 or > 8 || part >= parts || (parts > 1 && count == 0) || (!readable && (available || count != 0)) ||
+        if (parts is 0 or > MaxParts || part >= parts || (parts > 1 && count == 0) || (!readable && (available || count != 0)) ||
             count > MaxRows) throw new NetFormatException("Too many backpack slots.");
         var rows = new BackpackRow[count];
         var seen = new HashSet<SlotId>();
@@ -101,8 +111,8 @@ internal sealed record BackpackSnapshot(uint Number, bool TransfersAvailable, Ba
             if (item.IsNone) rows[i] = new(slot, default, 0, default, 0);
             else
             {
-                var row = new BackpackRow(slot, item, r.Int32(), r.Entity(), r.UInt64());
-                if (row.Count <= 0 || (row.ItemEntity.IsNone && row.Stamp != 0))
+                var row = new BackpackRow(slot, item, r.Int32(), r.Entity(), r.UInt64(), new ItemId(r.UInt32()));
+                if (row.Count <= 0 || (row.ItemEntity.IsNone && row.Stamp != 0) || row.Shown == row.Item)
                     throw new NetFormatException("Invalid backpack item.");
                 rows[i] = row;
             }
@@ -129,7 +139,7 @@ internal sealed class BackpackAssembler
 
     internal BackpackSnapshot? Accept(BackpackSnapshot part)
     {
-        if (part.Parts is 0 or > 8 || part.Part >= part.Parts || part.Rows.Length > BackpackSnapshot.MaxRows) return null;
+        if (part.Parts is 0 or > BackpackSnapshot.MaxParts || part.Part >= part.Parts || part.Rows.Length > BackpackSnapshot.MaxRows) return null;
         if (_number != part.Number)
         {
             if (_number is { } old && unchecked((int)(part.Number - old)) <= 0) return null;
