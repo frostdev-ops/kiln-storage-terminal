@@ -4,10 +4,11 @@ The crafters of Embervale set amber over a banked flame so the hearth could reme
 
 [b]Craft and connect[/b]
 [list]
-[*]Craft a [b]Flamebound Ledger[/b] at the Carpenter with 6 Paper, 4 Leather, 2 Bronze Bars, and 2 Amber. Place it inside a Flame Altar base and interact with [b]Read[/b].
-[*]Craft [b]Ledger Pages[/b] at the Carpenter from 1 Paper and 1 Wax each. Binding a chest uses one page. Unbinding returns it to your backpack.
-[*]Use [b]Find chests[/b] to bind ordinary and magic chests within 6 m of the ledger or a connected relay. [b]Bind all[/b] binds as many as your pages allow, in the order shown. The ledger supports up to 32 bound chests.
-[*]Craft a [b]Flame Relay[/b] at a Workbench with 2 Copper Bars, 2 Amber, and 1 Wax. Place each relay within 12 m of the ledger or another connected relay in the same base. Chain relays to reach distant chests.
+[*]Craft a [b]Flamebound Ledger[/b] at the Alchemist with 6 Paper, 4 Leather, 2 Bronze Bars, and 2 Amber. Place it inside a Flame Altar base and interact with [b]Read[/b].
+[*]Craft [b]Ledger Pages[/b] at the Alchemist from 1 Paper and 1 Wax each. Binding a chest uses one page. Unbinding returns it to your backpack, and [b]Unbind all[/b] returns every page at once.
+[*]Use [b]Find chests[/b] to bind ordinary and magic chests within 6 m of the ledger or a connected relay. [b]Bind all[/b] binds as many as your pages allow, in the order shown. A ledger binds up to 32 chests.
+[*]Craft a [b]Flame Relay[/b] at the Alchemist with 2 Copper Bars, 2 Amber, and 1 Wax. Place each relay within 12 m of the ledger or another connected relay in the same base. Chain relays to reach distant chests.
+[*]Hosts can raise the limits in [b]kiln-storage-terminal-server.json[/b]: up to 128 chests per ledger ([b]maxBindings[/b]) and a chest reach of 2 to 16 m ([b]chestReach[/b]). Changes apply at the next reading.
 [*]Use [b]Show range[/b] to see local reach. Amber motes follow active links into the relay crystals and the ledger. [b]Hide particles[/b] saves a personal preference in your Kiln profile.
 [/list]
 
@@ -22,11 +23,11 @@ The crafters of Embervale set amber over a banked flame so the hearth could reme
 
 [b]Install[/b]
 [list=1]
-[*]Install [url=https://www.nexusmods.com/enshrouded/mods/301]Kiln[/url] [url=https://github.com/frostdev-ops/kiln/releases/tag/v0.2.0-dev.31.30]0.2.0-dev.31.30[/url] or newer. The Kiln 0.2.0-dev.32 beta 1 test build is based on 0.2.0-dev.31.24 and does not load this version.
+[*]Install [url=https://www.nexusmods.com/enshrouded/mods/301]Kiln[/url] [url=https://github.com/frostdev-ops/kiln/releases/tag/v0.2.0-dev.31.35]0.2.0-dev.31.35[/url] or newer. The Kiln 0.2.0-dev.32 beta test builds so far do not load this version.
 [*]Import the main ZIP into the Kiln Launcher, enable it in your profile, and start the game through Kiln. On a standalone dedicated server, extract the ZIP into kiln/mods so it contains kiln-storage-terminal/kiln.mod.json. The host and everyone who joins need the same Ledger version.
 [/list]
 
-Inventory access is required to browse or move items. Base-edit permission is required to bind or unbind chests. If a relay breaks, the ledger remembers affected bindings and restores their contents when the route returns. Chests bound before 0.5.1 stay bound for free and return no page when unbound. The ledger keeps the pages for its bound chests, so the game will not let you pick it up until you unbind them or use [b]Take back[/b] for spare pages.
+Inventory access is required to browse or move items. Base-edit permission is required to bind or unbind chests. If a relay breaks, the ledger remembers affected bindings and restores their contents when the route returns. A chest that was picked up or destroyed shows as [b]Missing[/b]; unbind it to get its page back. Chests bound before 0.5.1 stay bound for free and return no page when unbound. The ledger keeps the pages for its bound chests, so the game will not let you pick it up until you unbind them or use [b]Take back[/b] for spare pages.
 
 [url=https://github.com/frostdev-ops/kiln-storage-terminal]Source and MIT license[/url]
 
