@@ -1,8 +1,8 @@
-<Project Sdk="Kiln.Sdk/0.2.0-dev.31.30">
+<Project Sdk="Kiln.Sdk/0.2.0-dev.31.35">
   <PropertyGroup>
     <KilnModId>kiln-storage-terminal</KilnModId>
     <KilnModName>Flamebound Ledger</KilnModName>
-    <Version>0.5.2</Version>
+    <Version>0.6.0</Version>
     <Description>Bind chests to a Flamebound Ledger and move items through its relay network.</Description>
     <Authors>Frostdev</Authors>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
