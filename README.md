@@ -9,12 +9,13 @@ A placeable storage ledger for Enshrouded. Embervale’s crafters set amber into
 1. Craft the **Flamebound Ledger** at the Alchemist (Other Furniture) with **6 Paper, 4 Leather, 2 Bronze Bars, and 2 Amber**. Place it within a Flame Altar base.
 2. Craft **Ledger Pages** at the Alchemist (Resources), each from **1 Paper and 1 Wax**. Binding a chest uses one page from your backpack.
 3. Use **Read** on the ledger. Select **Find chests** to preview unbound ordinary and magic chests in reach. Bind one chest or use **Bind all shown**. By default the ledger reaches chests within **6 m** and keeps up to **32 bindings**. The host can change both (see [Host settings](#host-settings)).
-4. To extend its reach, craft a **Flame Relay** at the Alchemist (Other Furniture) with **2 Copper Bars, 2 Amber, and 1 Wax**. Place it within **12 m** of the ledger or a connected relay. Each connected relay reaches chests as far as the ledger does (6 m by default). Every hop and chest must be in the same Flame Altar base. Distances are measured in three dimensions.
+4. To extend its reach, craft a **Flame Relay** at the Alchemist (Other Furniture) with **2 Copper Bars, 2 Amber, and 1 Wax**. Place it within **12 m** of the ledger or a connected relay. Each connected relay reaches chests as far as the ledger does (6 m by default). Every hop and chest must be in the same Flame Altar base. Distances are measured in three dimensions, from where the relay is placed.
+   The relay comes in four looks, all at the same place in the Alchemist's menu and for the same cost: the stone **Flame Relay** for the floor, the **Flame Relay Sconce** for a wall, the **Flame Relay Brazier** for the floor, and the **Hanging Flame Relay** for a ceiling. They are one kind of relay: any look links to any other, with the same reach, and the amber motes travel through each one's crystal.
 5. Read the ledger to see a single searchable, scrolling inventory with game item icons and combined counts. **Quick stack** deposits matching backpack stacks into the chosen chest. **Take all** moves what fits from that chest to the backpack after confirmation. Both actions use the game’s inventory transactions.
 6. If a chest loses its path to the ledger, its items disappear from the combined inventory and its binding reads **Out of reach**. Reconnect a relay path to restore access or choose **Unbind** to remove the saved link. A bound chest that was picked up or destroyed reads **Missing** instead: unbind it to get its page back. **Refresh** updates counts and reach.
 7. **Unbind all** removes every binding of the ledger and returns their pages. It asks for a second press, within six seconds, and shows what it will do. It needs backpack room for all of those pages first.
 
-Ledgers, relays, and pages made before 0.6.0 keep working: only their recipes moved from the Carpenter and the Workbench to the Alchemist.
+Ledgers, relays, and pages made before 0.6.0 keep working: only their recipes moved from the Carpenter and the Workbench to the Alchemist. Flame Relays placed before 0.7.0 are the stone look and keep working unchanged.
 
 ## Ledger Pages
 
@@ -57,15 +58,15 @@ Choose **Show range** at the ledger to see its reach in the world for 45 seconds
 
 ## Models and UI
 
-The ledger and relay share carved limestone, bronze, and amber. Both models and their matching inventory icons were made in Blender. The fullscreen ledger uses Kiln’s game font and an amber-and-slate theme, with game inventory icons and an item-name search. [Kiln model workflow](https://frostdev.io/kiln/wiki/models) · [Kiln UI themes](https://frostdev.io/kiln/wiki/ui-looks)
+The ledger and the four relay looks share carved limestone, bronze, and amber. Every model and its matching inventory icon was made in Blender. The fullscreen ledger uses Kiln’s game font and an amber-and-slate theme, with game inventory icons and an item-name search. [Kiln model workflow](https://frostdev.io/kiln/wiki/models) · [Kiln UI themes](https://frostdev.io/kiln/wiki/ui-looks)
 
-- `art/flamebound-ledger.blend` and `art/flame-relay.blend` contain the editable models, materials, and render scenes.
+- `art/flamebound-ledger.blend`, `art/flame-relay.blend`, `art/flame-relay-sconce.blend`, `art/flame-relay-brazier.blend` and `art/flame-relay-hanging.blend` contain the editable models, materials, and render scenes.
 - `assets/models/` and `assets/icons/` contain the runtime source assets.
-- `blender -b -t 4 --python art/build_ledger.py` and `blender -b -t 4 --python art/build_relay.py` regenerate the assets. `blender -b -t 4 --python art/build_ledger_page.py` renders the Ledger Page icon.
+- `blender -b -t 4 --python art/build_ledger.py` and `blender -b -t 4 --python art/build_relay.py` regenerate the assets. `art/build_relay.py` builds the stone relay by default, and the other looks with `-- sconce`, `-- brazier` or `-- hanging`; it prints each look's flame point, which `LedgerReach.RelayLooks` holds. `blender -b -t 4 --python art/build_ledger_page.py` renders the Ledger Page icon.
 
 ## Install
 
-The release targets **Kiln 0.2.0-dev.31.35** or newer (mod API 0.2.32). Older Kiln versions, and the Kiln 0.2.0-dev.32 beta test builds so far (mod API 0.2.29), do not load it. Import and enable the same release of the mod on the host and all clients, then restart the session: a 0.5 client cannot read a 0.6 host's ledger. The Kiln launcher cooks the original models and textures locally. [Kiln runtime](https://github.com/frostdev-ops/kiln/releases/tag/v0.2.0-dev.31.35) · [Flamebound Ledger releases](https://github.com/frostdev-ops/kiln-storage-terminal/releases)
+The release targets **Kiln 0.2.0-dev.31.35** or newer (mod API 0.2.32), 0.2.0-dev.32 and its patches included. Older Kiln versions do not load it. Import and enable the same release of the mod on the host and all clients, then restart the session: a 0.6 game does not know a 0.7 host's relay looks. The Kiln launcher cooks the original models and textures locally. [Kiln runtime](https://github.com/frostdev-ops/kiln/releases/tag/v0.2.0-dev.31.35) · [Flamebound Ledger releases](https://github.com/frostdev-ops/kiln-storage-terminal/releases)
 
 Individual drag, quick-move, split, and controller transfers use Kiln’s checked inventory moves on the host, which ship in Kiln itself from 0.2.0-dev.31.30. Joining players need nothing extra. The host checks that the selected item, quantity, and gear instance still match when the move executes. If a slot changed while you dragged, it refuses the transfer. Quick stack, Take all, binding, and Ledger Pages use the stock Kiln inventory service.
 
@@ -83,7 +84,7 @@ kiln lint .
 kiln pack -c Release -o dist/
 ```
 
-The dedicated lab verified bindings after restart, transfers through two relays, and checked target slots. For 0.5.1 it also moved real Ledger Pages between a character’s backpack and the ledger, including a full backpack, too few pages, and a restart. For 0.6.0 it checked Unbind all with a full and then a freed backpack, a removed chest reading Missing beside one out of reach, a lowered chest reach, and that the game's shape items name the hammer and the Decay Tool. The particle shader was validated and rendered offscreen with the game’s shaders. The revised particles were also tested in the game before the visibility toggle was added.
+The dedicated lab verified bindings after restart, transfers through two relays, and checked target slots. For 0.5.1 it also moved real Ledger Pages between a character’s backpack and the ledger, including a full backpack, too few pages, and a restart. For 0.6.0 it checked Unbind all with a full and then a freed backpack, a removed chest reading Missing beside one out of reach, a lowered chest reach, and that the game's shape items name the hammer and the Decay Tool. The 0.7.0 relay looks are covered by unit tests (blocks, cooked model ids, each flame inside its crystal) and by the in-game steps in [docs/TESTING.md](docs/TESTING.md). The particle shader was validated and rendered offscreen with the game’s shaders. The revised particles were also tested in the game before the visibility toggle was added.
 
 Flamebound Ledger is an unofficial mod for Enshrouded. Source and original mod assets are released under the [MIT license](LICENSE).
 

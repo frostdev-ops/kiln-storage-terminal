@@ -1,11 +1,11 @@
-# Flamebound Ledger 0.6.0
+# Flamebound Ledger 0.7.0
 
-- **More chests and longer reach, set by the host.** The host's settings file (`kiln-storage-terminal-server.json`) has `maxBindings`, how many chests one ledger can bind (32 by default, up to 128), and `chestReach`, how far the ledger and each Flame Relay reach chests (6 m by default, 2 to 16 m). Changes apply at the next reading, with no restart. Lowering either keeps the chests a ledger already has.
-- **Unbind all.** One button removes every binding of a ledger and returns their Ledger Pages to your backpack. It asks for a second press within six seconds and says how many chests and pages it covers. It waits until your backpack has room for all of the pages.
-- **Missing chests say so.** A bound chest that was picked up or destroyed now reads "Missing: picked up or destroyed" instead of "Out of reach". Unbind it to get its page back.
-- **Tools show as tools.** A Construction Hammer in a bound chest showed as "Single Terrain Block" with an orange cube, and the Decay Tool as "Big Shape". A building tool keeps the shape or brush you last picked with it; the ledger now names and draws it as the game does.
-- **Crafted at the Alchemist.** The Flamebound Ledger and the Flame Relay are made at the Alchemist (Other Furniture), and Ledger Pages too (Resources), instead of the Carpenter and the Workbench. Ledgers, relays and pages you already have keep working.
-- Thanks to Oryx593 for every idea and report in this release.
-- **Needs Kiln 0.2.0-dev.31.35.** Older Kiln versions, and the Kiln 0.2.0-dev.32 beta test builds so far, do not load this release. Update Kiln on the host and on every player's game first.
+- **The Flame Relay in three new looks.** A **Flame Relay Sconce** hangs on a wall on a forged arm, a **Flame Relay Brazier** holds the amber in a bowl of embers, and a **Hanging Flame Relay** hangs from a ceiling in a lantern cage on a chain. Relays can now sit where they look right instead of on the floor beside your chests. All three are made at the Alchemist (Other Furniture) next to the stone relay, for the same 2 Copper Bars, 2 Amber and 1 Wax.
+- **One relay, four looks.** Every look links to every other within 12 m, reaches chests as far as the ledger does, and carries the amber motes through its own crystal. Reach is measured from where the relay is placed: the sconce from its wall, the hanging relay from its ceiling.
+- **Your relays stay as they are.** Flame Relays placed before 0.7.0 are the stone look and keep working.
+- The new models and icons are our own, made in Blender in the stone relay's limestone, bronze and amber.
+- On a dedicated server, the log line warning that the relay's model is not loaded goes away with Kiln 0.2.0-dev.32.3. It is harmless and comes from Kiln, not the mod.
+- Thanks to Oryx593 for asking for a relay sconce, brazier and hanging relay.
+- **Needs Kiln 0.2.0-dev.31.35** or newer, 0.2.0-dev.32 and its patches included. Update Kiln on the host and on every player's game first.
 
-**Download** `kiln-storage-terminal-0.6.0.zip` and import it into the Kiln Launcher. This release needs **Kiln 0.2.0-dev.31.35** or newer. The host and joining players need the same mod version: a 0.5 game cannot read a 0.6 host's ledger.
+**Download** `kiln-storage-terminal-0.7.0.zip` and import it into the Kiln Launcher. This release needs **Kiln 0.2.0-dev.31.35** or newer. The host and joining players need the same mod version: a 0.6 game does not know a 0.7 host's relay looks.
