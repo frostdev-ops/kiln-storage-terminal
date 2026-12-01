@@ -459,7 +459,9 @@ internal sealed partial class LedgerCirculation
     // reused entity number of the same kind, so it rode along when its chest was picked up and placed elsewhere, and that
     // binding stays missing. Two chests at the place, or two different marks for one chest: nothing tells which is right,
     // so those marks stay where they are. Every mark is on its chest before any is taken off a neighbour, and a chest left
-    // holding only a mark that moved loses it. Returns how many marks moved.
+    // holding only a mark that moved loses it. A chest that gets its own mark back while holding another chest's mark that
+    // has no chest to go to (picked up, or nothing tells which) loses that one: its binding could not be found either way.
+    // Returns how many marks moved.
     [RequiresCapability("kiln.saves")]
     [RequiresCapability("kiln.spawn")]
     [RequiresCapability("spawn.entities")]
@@ -467,29 +469,34 @@ internal sealed partial class LedgerCirculation
     {
         // Without the game's entity scan nothing can be looked up at a mark's place: readings go on as before 0.7.1.
         if (!Capabilities.Is("spawn.entities")) return 0;
+        // Chests whose mark is not their own (any distance): a chest's own mark may be written over them. EntityData.Entities
+        // lists live data only, so reading these claims no saved data that still waits for its chest.
+        var foreign = new HashSet<EntityId>();
         var strays = new List<(EntityId Host, ChestMark Mark, Guid Template)>();
         foreach (var entity in EntityData.Entities)
-            if (EntityData.TryGet<ChestMark>(entity, ChestKey, out var mark) && mark.Id != Guid.Empty && mark.Position is { } place &&
-                Spawn.Inspect(entity) is { Template: { } template } info && IsStorageChest(template) &&
-                !SamePlacement(mark.SpawnTime, mark.Position, info) && info.Position.DistanceTo(place) <= KilnMatchReach)
+        {
+            if (!EntityData.TryGet<ChestMark>(entity, ChestKey, out var mark) ||
+                Spawn.Inspect(entity) is not { Template: { } template } info || !IsStorageChest(template) ||
+                SamePlacement(mark.SpawnTime, mark.Position, info)) continue;
+            foreign.Add(entity);
+            if (mark.Id != Guid.Empty && mark.Position is { } place && info.Position.DistanceTo(place) <= KilnMatchReach)
                 strays.Add((entity, mark, template));
+        }
         if (strays.Count == 0) return 0;
 
         var claims = new Dictionary<EntityId, List<(EntityId Host, ChestMark Mark)>>();
         foreach (var (host, mark, template) in strays)
         {
             EntityId home = default;
-            EntityInfo? homeInfo = null;
             int found = 0;
             foreach (var chest in Spawn.Find(template, mark.Position!.Value, 0.05, 4))
                 if (chest != host && Spawn.Inspect(chest) is { Template: { } kind } info && kind == template &&
                     SamePlacement(mark.SpawnTime, mark.Position, info) && found++ == 0)
-                    (home, homeInfo) = (chest, info);
+                    home = chest;
             if (found != 1) continue;
-            // A chest whose own mark matches it keeps it (a mark saved without a place matches any place).
-            if (EntityData.TryGet<ChestMark>(home, ChestKey, out var own) && own.Id != Guid.Empty &&
-                SamePlacement(own.SpawnTime, own.Position, homeInfo!))
-                continue;
+            // A chest with a mark of its own keeps it. So does one whose read just now claimed saved data still waiting
+            // for its chest (Kiln.Saves FindOrMatch): that mark is another chest's, and a later reading puts it back.
+            if (!foreign.Contains(home) && EntityData.TryGet<ChestMark>(home, ChestKey, out _)) continue;
             if (!claims.TryGetValue(home, out var claim)) claims[home] = claim = [];
             claim.Add((host, mark));
         }

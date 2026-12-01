@@ -196,6 +196,27 @@ public sealed class StaleMissingTests
     }
 
     [Fact]
+    public void ABoundChestHoldingAMovedChestsMarkTakesItsOwnBack()
+    {
+        var (kiln, mod) = Start();
+        using var _ = kiln;
+        kiln.As(mod, () =>
+        {
+            // The restart gave chest A the data of its unbound neighbour B, which held a mark that rode along with a chest
+            // placed elsewhere (it names F, 3 m away), and gave B chest A's mark.
+            Guid idA = Guid.NewGuid(), gone = Guid.NewGuid();
+            var chestA = Restored(kiln, A);
+            var chestB = Restored(kiln, B);
+            EntityData.Set(chestA, LedgerCirculation.ChestKey, MarkFor(gone, F));
+            EntityData.Set(chestB, LedgerCirculation.ChestKey, MarkFor(idA, A));
+
+            Assert.Equal(chestA, Assert.Contains(idA, LedgerCirculation.FindPlaced(Bindings(idA))).Entity);
+            Assert.Equal(idA, MarkOn(chestA)?.Id);
+            Assert.Null(MarkOn(chestB));
+        });
+    }
+
+    [Fact]
     public void TwoMarksForOnePlaceBothStayWhereTheyAre()
     {
         var (kiln, mod) = Start();
