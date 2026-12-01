@@ -1,12 +1,9 @@
-# Flamebound Ledger 0.7.0
+# Flamebound Ledger 0.7.1
 
-- **The Flame Relay in three new looks.** A **Flame Relay Sconce** hangs on a wall on a forged arm, a **Flame Relay Brazier** holds the amber in a bowl of embers, and a **Hanging Flame Relay** hangs from a ceiling in a lantern cage on a chain. Relays can now sit where they look right instead of on the floor beside your chests. All three are made at the Alchemist (Other Furniture) next to the stone relay, for the same 2 Copper Bars, 2 Amber and 1 Wax.
-- **One relay, four looks.** Every look links to every other within 12 m, reaches chests as far as the ledger does, and carries the amber motes through its own crystal. Reach is measured from where the relay is placed: the sconce from its wall, the hanging relay from its ceiling.
-- **Your relays stay as they are.** Flame Relays placed before 0.7.0 are the stone look and keep working.
-- The new models and icons are our own, made in Blender in the stone relay's limestone, bronze and amber.
-- On a dedicated server, the log line warning that the relay's model is not loaded goes away with Kiln 0.2.0-dev.32.3. It is harmless and comes from Kiln, not the mod.
-- The mod now has its own icon in the Kiln Launcher and in Kiln's in-game menu (Kiln 0.2.0-dev.32.2 or newer).
-- Thanks to Oryx593 for asking for a relay sconce, brazier and hanging relay.
+- **Bound chests next to a chest of the same kind no longer read as missing after a restart.** When the server starts again, Kiln can give a chest's saved data to a neighbouring chest of the same kind (one within half a metre, as in a stacked or tightly packed storage wall). Two such chests could swap their ledger marks, and both then showed "Missing: picked up or destroyed" although nothing had moved. The ledger now puts each mark back on the chest standing where it was bound the next time it is read: those chests come back with their items and their pages, with no need to unbind and bind them again.
+- A chest that was really picked up or destroyed still reads as missing. Changing the chest reach or moving relays never makes a chest missing: they only decide whether a chest is in reach.
+- When the ledger puts marks back, the server log says so in one line (`Flamebound Ledger: ... bound chest mark(s) were on a neighbouring chest`).
+- Thanks to Oryx593 for reporting the missing chests.
 - **Needs Kiln 0.2.0-dev.31.35** or newer, 0.2.0-dev.32 and its patches included. Update Kiln on the host and on every player's game first.
 
-**Download** `kiln-storage-terminal-0.7.0.zip` and import it into the Kiln Launcher. This release needs **Kiln 0.2.0-dev.31.35** or newer. The host and joining players need the same mod version: a 0.6 game does not know a 0.7 host's relay looks.
+**Download** `kiln-storage-terminal-0.7.1.zip` and import it into the Kiln Launcher. This release needs **Kiln 0.2.0-dev.31.35** or newer. The fix runs on the host (the dedicated server, or the player hosting the world); the host and joining players need the same mod version.
