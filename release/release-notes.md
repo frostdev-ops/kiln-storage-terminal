@@ -5,6 +5,7 @@
 - **Your relays stay as they are.** Flame Relays placed before 0.7.0 are the stone look and keep working.
 - The new models and icons are our own, made in Blender in the stone relay's limestone, bronze and amber.
 - On a dedicated server, the log line warning that the relay's model is not loaded goes away with Kiln 0.2.0-dev.32.3. It is harmless and comes from Kiln, not the mod.
+- The mod now has its own icon in the Kiln Launcher and in Kiln's in-game menu (Kiln 0.2.0-dev.32.2 or newer).
 - Thanks to Oryx593 for asking for a relay sconce, brazier and hanging relay.
 - **Needs Kiln 0.2.0-dev.31.35** or newer, 0.2.0-dev.32 and its patches included. Update Kiln on the host and on every player's game first.
 

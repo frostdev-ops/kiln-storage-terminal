@@ -24,6 +24,9 @@
   <ItemGroup>
     <InternalsVisibleTo Include="KilnStorageTerminal.Tests" />
     <None Update="LICENSE" CopyToOutputDirectory="PreserveNewest" />
+    <!-- the mod's icon in the Kiln Launcher and Kiln's in-game menu (Kiln 0.2.0-dev.32.2 or newer; older Kiln ignores
+         it): the 31.35 SDK does not copy a root mod-icon.png itself -->
+    <None Update="mod-icon.png" CopyToOutputDirectory="PreserveNewest" />
     <None Update="shaders/relay-drift.hlsl;shaders/build/relay-drift.spv" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>
