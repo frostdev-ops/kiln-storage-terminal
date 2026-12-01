@@ -203,6 +203,8 @@ internal sealed partial class LedgerCirculation
             return StockSnapshot.Notice(number, StockStatus.Unavailable);
 
         var bound = bindings?.Chests.Select(chest => chest.Id).ToHashSet() ?? [];
+        // A bound chest carrying a neighbour's mark after a restart gets its own back first, so it is not offered again.
+        if (bindings is { Chests.Count: > 0 }) FindPlaced(bindings);
         var limit = LedgerRules.MaxBindings - bound.Count;
         if (limit <= 0) return StockSnapshot.Notice(number, StockStatus.Full);
         var candidates = new List<(EntityInfo Info, double Distance, string Name)>();
@@ -315,16 +317,11 @@ internal sealed partial class LedgerCirculation
 
     [RequiresCapability("kiln.saves")]
     [RequiresCapability("kiln.spawn")]
+    [RequiresCapability("spawn.entities")]
     [RequiresCapability("stations.read")]
-    private static EntityId Resolve(ChestBinding binding, BaseId home, LedgerReach reach)
-    {
-        foreach (var entity in EntityData.Entities)
-            if (EntityData.TryGet<ChestMark>(entity, ChestKey, out var mark) && mark.Id == binding.Id &&
-                Spawn.Inspect(entity) is { Template: { } template } info && template == binding.Template &&
-                IsStorageChest(template) && SamePlacement(mark.SpawnTime, mark.Position, info) && reach.Covers(info.Position) && Bases.Of(entity)?.Id == home)
-                return entity;
-        return default;
-    }
+    private static EntityId Resolve(ChestBinding binding, BaseId home, LedgerReach reach) =>
+        FindPlaced(new(null, [binding])).TryGetValue(binding.Id, out var chest) && reach.Covers(chest.Info.Position) &&
+        Bases.Of(chest.Entity)?.Id == home ? chest.Entity : default;
 
     // SpawnTime is present on newly placed props and normally absent on restored ones.
     // This prevents a fresh placement from inheriting a live attachment with a reused entity number.
@@ -400,6 +397,7 @@ internal sealed partial class LedgerCirculation
     [RequiresCapability("kiln.saves")]
     [RequiresCapability("kiln.spawn")]
     [RequiresCapability("kiln.items")]
+    [RequiresCapability("spawn.entities")]
     [RequiresCapability("stations.read")]
     internal static StockSnapshot Snapshot(uint number, int byteLimit, BaseId home, LedgerBindings? links,
         bool canBind, StockStatus status = StockStatus.Ready, LedgerReach? reach = null)
@@ -411,32 +409,100 @@ internal sealed partial class LedgerCirculation
                 Relays = reach?.RelayCount ?? 0, Reach = reach?.ChestRadius ?? LedgerRules.ChestReach
             };
 
-        var targets = links.Chests.ToDictionary(link => link.Id);
         var seen = new Dictionary<Guid, string>();
         // Chests that are still placed where they were bound, in reach or not. A binding whose chest is not among them
         // was picked up or destroyed (a chest placed again is a new placement): it shows as missing, not out of reach.
-        var placed = new HashSet<Guid>();
-        foreach (var entity in EntityData.Entities)
+        var placed = FindPlaced(links);
+        foreach (var (id, (entity, info)) in placed)
         {
-            if (!EntityData.TryGet<ChestMark>(entity, ChestKey, out var mark) || !targets.TryGetValue(mark.Id, out var link) ||
-                seen.ContainsKey(mark.Id) || Spawn.Inspect(entity) is not { Template: { } template } info ||
-                link.Template != template || !IsStorageChest(template) || !SamePlacement(mark.SpawnTime, mark.Position, info))
-                continue;
-            placed.Add(mark.Id);
             if (Bases.Of(entity)?.Id != home || reach?.Covers(info.Position) == false ||
                 Items.Read(entity) is not { Initialized: true, IsPlayer: false, IsNpc: false } inventory)
                 continue;
             var name = Items.ContainerNamesAvailable ? Items.ContainerName(entity) : null;
-            seen.Add(mark.Id, LedgerWire.FitName(string.IsNullOrWhiteSpace(name) ? ChestTemplates[template] : name, StockSnapshot.MaxNameBytes));
+            seen.Add(id, LedgerWire.FitName(string.IsNullOrWhiteSpace(name) ? ChestTemplates[info.Template!.Value] : name, StockSnapshot.MaxNameBytes));
             AddStacks(counts, inventory.Slots);
-            if (seen.Count == targets.Count) break;
         }
         var rows = links.Chests.Select(link => new BindingRow(link.Id, seen.GetValueOrDefault(link.Id, link.Name),
-            seen.ContainsKey(link.Id), link.Paid, Missing: !placed.Contains(link.Id))).ToArray();
+            seen.ContainsKey(link.Id), link.Paid, Missing: !placed.ContainsKey(link.Id))).ToArray();
         return StockSnapshot.FromStock(number, counts, byteLimit, rows, canBind, status, LedgerItemFaces.Shown) with
         {
             Relays = reach?.RelayCount ?? 0, Reach = reach?.ChestRadius ?? LedgerRules.ChestReach
         };
+    }
+
+    /// <summary>Where the server's log goes (the mod sets it at load; tests leave it null).</summary>
+    internal static Logger? Log;
+
+    /// <summary>Each binding's chest that still stands where it was bound (in reach or not), by binding id. A bound chest
+    /// that came back from a restart with a neighbour's mark gets its own mark back first (<see cref="RehomeMarks"/>).</summary>
+    [RequiresCapability("kiln.saves")]
+    [RequiresCapability("kiln.spawn")]
+    [RequiresCapability("spawn.entities")]
+    internal static Dictionary<Guid, (EntityId Entity, EntityInfo Info)> FindPlaced(LedgerBindings links)
+    {
+        var placed = Placed(links);
+        if (placed.Count < links.Chests.Count && RehomeMarks() > 0) placed = Placed(links);
+        return placed;
+    }
+
+    // After a restart Kiln.Saves gives a chest's saved data to a loaded chest of the same kind within 0.5 m of where it was
+    // saved: on a read, the first such record it finds, not the nearest. Two chests of one kind side by side (a stacked or
+    // packed storage wall) can so come back with each other's marks, and both bindings read as missing (Oryx593, 0.6.0).
+    // A mark names the place its chest was bound at: each mark that does not match the chest carrying it goes to the
+    // chest of that kind standing exactly there, unless that chest already has a mark that matches it. A chest left
+    // holding only a neighbour's moved mark loses it. Returns how many marks moved.
+    [RequiresCapability("kiln.saves")]
+    [RequiresCapability("kiln.spawn")]
+    [RequiresCapability("spawn.entities")]
+    private static int RehomeMarks()
+    {
+        var strays = new List<(EntityId Host, ChestMark Mark, Guid Template)>();
+        foreach (var entity in EntityData.Entities)
+            if (EntityData.TryGet<ChestMark>(entity, ChestKey, out var mark) && mark.Position is not null &&
+                Spawn.Inspect(entity) is { Template: { } template } info && IsStorageChest(template) &&
+                !SamePlacement(mark.SpawnTime, mark.Position, info))
+                strays.Add((entity, mark, template));
+        if (strays.Count == 0) return 0;
+
+        var strayHosts = strays.Select(stray => stray.Host).ToHashSet();
+        var moves = new Dictionary<EntityId, ChestMark>();
+        foreach (var (host, mark, template) in strays)
+            foreach (var chest in Spawn.Find(template, mark.Position!.Value, 0.05, 4))
+            {
+                if (chest == host || Spawn.Inspect(chest) is not { Template: { } kind } info || kind != template ||
+                    !SamePlacement(mark.SpawnTime, mark.Position, info)) continue;
+                // Two marks for one place, or a chest whose own mark matches it: leave both as they are.
+                if (moves.ContainsKey(chest) || (!strayHosts.Contains(chest) && EntityData.TryGet<ChestMark>(chest, ChestKey, out _)))
+                    break;
+                moves.Add(chest, mark);
+                break;
+            }
+        if (moves.Count == 0) return 0;
+
+        foreach (var (chest, mark) in moves) EntityData.Set(chest, ChestKey, mark);
+        foreach (var (host, mark, _) in strays)
+            if (!moves.ContainsKey(host) && moves.ContainsValue(mark)) EntityData.Remove(host, ChestKey);
+        Log?.Info($"Flamebound Ledger: {moves.Count} bound chest mark(s) were on a neighbouring chest of the same kind " +
+            "(Kiln matched them there after a restart); each is back on the chest standing where it was bound.");
+        return moves.Count;
+    }
+
+    [RequiresCapability("kiln.saves")]
+    [RequiresCapability("kiln.spawn")]
+    private static Dictionary<Guid, (EntityId Entity, EntityInfo Info)> Placed(LedgerBindings links)
+    {
+        var targets = links.Chests.ToDictionary(link => link.Id);
+        var placed = new Dictionary<Guid, (EntityId, EntityInfo)>();
+        foreach (var entity in EntityData.Entities)
+        {
+            if (!EntityData.TryGet<ChestMark>(entity, ChestKey, out var mark) || !targets.TryGetValue(mark.Id, out var link) ||
+                placed.ContainsKey(mark.Id) || Spawn.Inspect(entity) is not { Template: { } template } info ||
+                link.Template != template || !IsStorageChest(template) || !SamePlacement(mark.SpawnTime, mark.Position, info))
+                continue;
+            placed.Add(mark.Id, (entity, info));
+            if (placed.Count == targets.Count) break;
+        }
+        return placed;
     }
 
     internal static void AddStacks(Dictionary<ItemId, long> counts, IEnumerable<InventorySlot> slots)

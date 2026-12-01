@@ -16,6 +16,7 @@ public sealed class KilnStorageTerminalMod : Mod
     {
         // The host's rules (binding limit, chest reach). Each reading carries them, so a joined player's copy is unused.
         LedgerRules.Settings = Config.Register<LedgerServerSettings>(ConfigKind.Server).Value;
+        LedgerCirculation.Log = Log;
         // "8" (0.6.0): bindings say when their chest is missing, readings carry the host's rules and the shown item.
         _channel = Network.Channel("kiln-storage-terminal:ledger", "8", maxMessageBytes: StockSnapshot.MaxBytes)
             .Register<LedgerRequest>((q, ctx) => _ = ReplyStock(ctx, q.Visit, () => Read(ctx.Player, q, ctx.Channel.MaxMessageBytes)), NetDirection.ToServer)
@@ -193,6 +194,7 @@ public sealed class KilnStorageTerminalMod : Mod
     public override void OnUnload()
     {
         LedgerRules.Settings = new();
+        LedgerCirculation.Log = null;
         _ledger.Clear();
         Context.Tick.Pre -= TickFlame;
         _flame.Clear();
