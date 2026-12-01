@@ -6,7 +6,7 @@ namespace KilnStorageTerminal.Tests;
 
 public sealed class RelayFlameTests
 {
-    private static readonly Dictionary<WorldPosition, double> NoProps = [];
+    private static readonly Dictionary<WorldPosition, Vector3> NoProps = [];
 
     [Fact]
     public void SharedConnectedLinksAndGlowsAppearOnceAndCoverOnlyNearbyPlayers()
@@ -57,7 +57,7 @@ public sealed class RelayFlameTests
         WorldPosition chest = new(0, 0, 0), ledger = new(0, 0, LedgerRules.MaxChestReach);
         var reach = new LedgerReach(ledger, [], chestRadius: LedgerRules.MaxChestReach);
         Assert.Equal(new RelayEdge(chest, ledger), reach.ChestEdge(chest));
-        var heights = new Dictionary<WorldPosition, double> { [ledger] = RelayFlame.SealHeight };
+        var heights = new Dictionary<WorldPosition, Vector3> { [ledger] = new(0, (float)RelayFlame.SealHeight, 0) };
         Assert.True(RelayFlame.Flight(new(chest, ledger), heights, out var origin, out var rotation, out float speed));
 
         // A viewer just inside the view distance of the ledger end, beyond it: the farthest one the mote is sent to.
@@ -97,13 +97,13 @@ public sealed class RelayFlameTests
     public void FlowUsesTheCrystalAndSealEvenAtMaximumVerticalReach()
     {
         WorldPosition relay = new(4, 30, -25), ledger = new(4, 18, -25);
-        var heights = new Dictionary<WorldPosition, double>
+        var heights = new Dictionary<WorldPosition, Vector3>
         {
-            [relay] = RelayFlame.CrystalHeight,
-            [ledger] = RelayFlame.SealHeight
+            [relay] = LedgerReach.RelayLooks[0].Flame,
+            [ledger] = new(0, (float)RelayFlame.SealHeight, 0)
         };
         Assert.True(RelayFlame.Flight(new(relay, ledger), heights, out var start, out var rotation, out float speed));
-        Assert.Equal(30.72, start.Y, 8);
+        Assert.Equal(30.72, start.Y, 6);
         var delta = Vector3.Transform(Vector3.UnitY, rotation) * speed * RelayFlame.FlightSeconds;
         Assert.Equal(18.632, start.Y + delta.Y, 5);
         Assert.InRange(Math.Abs(delta.Z), 0, .00001);

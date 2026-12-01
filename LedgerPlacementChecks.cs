@@ -139,6 +139,12 @@ public sealed class LedgerPlacementChecks
         var relayTemplate = Content.Templates.Get(LedgerReach.RelayTemplate)?.Guid ?? throw new InvalidOperationException("Flame Relay did not register.");
         Assert.True(Content.Items.Get("kiln-storage-terminal.flame-relay") is { } relayItem && relayItem.Id != 0);
         Assert.True(Content.Recipes.Get("kiln-storage-terminal.flame-relay.recipe") is not null);
+        foreach (var look in LedgerReach.RelayLooks)
+        {
+            var name = look.Template[..^".prop".Length];
+            Assert.True(Content.Templates.Get(look.Template) is not null && Content.Items.Get(name) is { Id: not 0 } &&
+                Content.Recipes.Get(name + ".recipe") is not null, $"The relay look {name} did not register.");
+        }
         WorldPosition At(int x) => new(at.X + x, at.Y, at.Z);
         var directChest = Spawn.Find(Ordinary, At(6), 0.5, 2).Single();
         var magic = Content.Items.Get("Prop_Storage_24_T1_Box_Magic")!.GetRef("equipment.placedEntity");

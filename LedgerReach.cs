@@ -1,3 +1,4 @@
+using System.Numerics;
 using Kiln;
 
 namespace KilnStorageTerminal;
@@ -5,11 +6,25 @@ namespace KilnStorageTerminal;
 // Flow travels from the chest or outer relay back toward its ledger.
 internal readonly record struct RelayEdge(WorldPosition From, WorldPosition To);
 
+/// <summary>One look of the Flame Relay: the template it places and where its crystal's flame sits, in model space
+/// (metres from the placed origin; +Y up, +Z out of the wall a sconce hangs on). Every look is the same relay.</summary>
+internal readonly record struct RelayLook(string Template, Vector3 Flame);
+
 internal sealed class LedgerReach
 {
     internal const int RelayRadius = 12;
     internal const int MaxRelays = 64;
+    // Relays placed before 0.7.0 are saved with this template: it keeps its name.
     internal const string RelayTemplate = "kiln-storage-terminal.flame-relay.prop";
+    // Flames from the Blender sources in art/build_relay.py: each look's crystal, as high above its base as the
+    // stone relay's flame (CrystalHeight) is above its crystal's base, at that crystal's scale.
+    internal static readonly RelayLook[] RelayLooks =
+    [
+        new(RelayTemplate, new(0, (float)RelayFlame.CrystalHeight, 0)),
+        new("kiln-storage-terminal.flame-relay-sconce.prop", new(0, .235f, .235f)),
+        new("kiln-storage-terminal.flame-relay-brazier.prop", new(0, .98f, 0)),
+        new("kiln-storage-terminal.flame-relay-hanging.prop", new(0, -.625f, 0)),
+    ];
 
     private readonly WorldPosition[] _centers;
     internal IReadOnlyList<WorldPosition> Centers => _centers;
@@ -78,10 +93,9 @@ internal sealed class LedgerReach
     {
         try
         {
-            var template = Content.Templates.Get(RelayTemplate);
-            if (template is null || !Capabilities.Is("spawn.entities") || !Bases.Available)
+            if (!Capabilities.Is("spawn.entities") || !Bases.Available)
                 return new(at, []);
-            return new(at, FindProps(template.Guid, home, at));
+            return new(at, FindRelays(home, at).Select(relay => relay.Info.Position));
         }
         catch (KilnUnavailableException)
         {
@@ -89,11 +103,20 @@ internal sealed class LedgerReach
         }
     }
 
+    /// <summary>The base's relays of every look, each with its look.</summary>
+    [RequiresCapability("kiln.gamedata")]
     [RequiresCapability("spawn.entities")]
     [RequiresCapability("kiln.spawn")]
     [RequiresCapability("stations.read")]
-    internal static List<WorldPosition> FindProps(Guid template, BaseInfo home, WorldPosition at) =>
-        FindPropEntities(template, home, at).Select(info => info.Position).ToList();
+    internal static List<(EntityInfo Info, RelayLook Look)> FindRelays(BaseInfo home, WorldPosition at)
+    {
+        var relays = new List<(EntityInfo, RelayLook)>();
+        foreach (var look in RelayLooks)
+            if (Content.Templates.Get(look.Template) is { } template)
+                foreach (var info in FindPropEntities(template.Guid, home, at))
+                    relays.Add((info, look));
+        return relays;
+    }
 
     [RequiresCapability("spawn.entities")]
     [RequiresCapability("kiln.spawn")]
