@@ -78,7 +78,9 @@ public sealed class RelayLookTests
         {
             var block = look.Template[(Mod.Length + 1)..^".prop".Length];
             var (min, max) = AmberBounds(Path.Combine(Folder, $"assets/models/{block}.glb"));
-            Assert.True(Vector3.Clamp(look.Flame, min, max) == look.Flame, $"{block}: flame {look.Flame} outside its amber {min}..{max}");
+            // The flame is in the game's model space; modelcook mirrors x from the glTF's into it.
+            var inGltf = look.Flame with { X = -look.Flame.X };
+            Assert.True(Vector3.Clamp(inGltf, min, max) == inGltf, $"{block}: flame {look.Flame} outside its amber {min}..{max} (glTF space)");
         }
         Assert.Equal(new Vector3(0, (float)RelayFlame.CrystalHeight, 0), LedgerReach.RelayLooks[0].Flame);
     }

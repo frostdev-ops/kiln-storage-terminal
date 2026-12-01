@@ -440,8 +440,9 @@ def build_hanging():
 
 BUILD = {"stone": build_stone, "sconce": build_sconce, "brazier": build_brazier, "hanging": build_hanging}
 flame = BUILD[LOOK]()
-# Blender (x, y, z) is the game's (x, z, -y): glTF's +Y up, and a sconce's -Y out of the wall is the game's +Z.
-print(f"{STEM}: flame in model space ({flame.x:.4f}, {flame.z:.4f}, {-flame.y:.4f})")
+# Blender (x, y, z) is glTF's (x, z, -y): +Y up, and a sconce's -Y out of the wall is +Z. Kiln's modelcook then
+# mirrors x into the game's left-handed space, so the game's model space is (-x, z, -y).
+print(f"{STEM}: flame in model space ({-flame.x + 0.0:.4f}, {flame.z:.4f}, {-flame.y:.4f})")
 
 
 # Keep the source in editable pieces. Bake a single rigid mesh with one
