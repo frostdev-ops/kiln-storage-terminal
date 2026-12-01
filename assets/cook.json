@@ -18,6 +18,30 @@
       "materials": "gltf",
       "name": "assets/models/flame-relay",
       "stem": "flame-relay"
+    },
+    {
+      "op": "model",
+      "gltf": "models/flame-relay-sconce.glb",
+      "mode": "new",
+      "materials": "gltf",
+      "name": "assets/models/flame-relay-sconce",
+      "stem": "flame-relay-sconce"
+    },
+    {
+      "op": "model",
+      "gltf": "models/flame-relay-brazier.glb",
+      "mode": "new",
+      "materials": "gltf",
+      "name": "assets/models/flame-relay-brazier",
+      "stem": "flame-relay-brazier"
+    },
+    {
+      "op": "model",
+      "gltf": "models/flame-relay-hanging.glb",
+      "mode": "new",
+      "materials": "gltf",
+      "name": "assets/models/flame-relay-hanging",
+      "stem": "flame-relay-hanging"
     }
   ],
   "mod": "kiln-storage-terminal"

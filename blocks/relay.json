@@ -18,6 +18,60 @@
           "Material_T1_Wax": 1
         }
       }
+    },
+    "flame-relay-sconce": {
+      "name": "Flame Relay Sconce",
+      "description": "The same kindled amber, carried on a forged arm so the flame keeps to the wall. Hang it within twelve metres of a Flamebound Ledger or a kindled relay to reach chests near it.",
+      "visual": {
+        "model": "assets/models/flame-relay-sconce.glb",
+        "icon": "assets/icons/flame-relay-sconce.png"
+      },
+      "placement": { "inBase": true, "on": "wall" },
+      "recipe": {
+        "station": "0xc86873f9",
+        "menuGroup": "0xc86873f9/a8419106-81c9-46e8-86ea-ef45c884ba21",
+        "needs": {
+          "Material_T2_Copper_Bar": 2,
+          "Material_T2_Amber": 2,
+          "Material_T1_Wax": 1
+        }
+      }
+    },
+    "flame-relay-brazier": {
+      "name": "Flame Relay Brazier",
+      "description": "Embervale’s crafters banked the relay’s amber in a brazier of embers for their halls. Place it within twelve metres of a Flamebound Ledger or a kindled relay to reach chests near it.",
+      "visual": {
+        "model": "assets/models/flame-relay-brazier.glb",
+        "icon": "assets/icons/flame-relay-brazier.png"
+      },
+      "placement": { "inBase": true, "on": "floor" },
+      "recipe": {
+        "station": "0xc86873f9",
+        "menuGroup": "0xc86873f9/a8419106-81c9-46e8-86ea-ef45c884ba21",
+        "needs": {
+          "Material_T2_Copper_Bar": 2,
+          "Material_T2_Amber": 2,
+          "Material_T1_Wax": 1
+        }
+      }
+    },
+    "flame-relay-hanging": {
+      "name": "Hanging Flame Relay",
+      "description": "A lantern cage on an iron chain keeps the amber above the floor and out of the way. Hang it from a ceiling within twelve metres of a Flamebound Ledger or a kindled relay to reach chests near it.",
+      "visual": {
+        "model": "assets/models/flame-relay-hanging.glb",
+        "icon": "assets/icons/flame-relay-hanging.png"
+      },
+      "placement": { "inBase": true, "on": "ceiling" },
+      "recipe": {
+        "station": "0xc86873f9",
+        "menuGroup": "0xc86873f9/a8419106-81c9-46e8-86ea-ef45c884ba21",
+        "needs": {
+          "Material_T2_Copper_Bar": 2,
+          "Material_T2_Amber": 2,
+          "Material_T1_Wax": 1
+        }
+      }
     }
   }
 }

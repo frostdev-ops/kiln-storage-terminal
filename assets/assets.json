@@ -36,6 +36,60 @@
           "blob": "cooked/flame-relay.blob"
         }
       ]
+    },
+    {
+      "kind": "blob",
+      "file": "cooked/flame-relay-sconce.blob"
+    },
+    {
+      "kind": "resource",
+      "guid": "dcccecc9-030d-5af0-afd0-9e01c5af7938",
+      "type": "keen::RenderModel",
+      "part": 0,
+      "file": "cooked/flame-relay-sconce.bin",
+      "mode": "new",
+      "patch": [
+        {
+          "offset": 272,
+          "blob": "cooked/flame-relay-sconce.blob"
+        }
+      ]
+    },
+    {
+      "kind": "blob",
+      "file": "cooked/flame-relay-brazier.blob"
+    },
+    {
+      "kind": "resource",
+      "guid": "9df08b86-5e72-586b-ad78-45e7f93f5b1a",
+      "type": "keen::RenderModel",
+      "part": 0,
+      "file": "cooked/flame-relay-brazier.bin",
+      "mode": "new",
+      "patch": [
+        {
+          "offset": 272,
+          "blob": "cooked/flame-relay-brazier.blob"
+        }
+      ]
+    },
+    {
+      "kind": "blob",
+      "file": "cooked/flame-relay-hanging.blob"
+    },
+    {
+      "kind": "resource",
+      "guid": "17726a8a-04e7-521c-88bc-8ac4f01b149f",
+      "type": "keen::RenderModel",
+      "part": 0,
+      "file": "cooked/flame-relay-hanging.bin",
+      "mode": "new",
+      "patch": [
+        {
+          "offset": 272,
+          "blob": "cooked/flame-relay-hanging.blob"
+        }
+      ]
     }
   ]
 }

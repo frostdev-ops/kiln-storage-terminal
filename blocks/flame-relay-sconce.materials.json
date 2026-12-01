@@ -1,0 +1,72 @@
+{
+  "format": 1,
+  "comment": "Made by tools/modelcook from flame-relay-sconce.glb. Change the glTF and cook again, or copy a block to a file of your own and name it in the recipe.",
+  "materials": {
+    "flame-relay-sconce.Carved_limestone": {
+      "albedo": "assets/cooked/materials/flame-relay-sconce/Carved_limestone_albedo.png",
+      "roughness": 0.8799999952316284,
+      "metallic": 0,
+      "doubleSided": true
+    },
+    "flame-relay-sconce.Forged_iron": {
+      "albedo": "assets/cooked/materials/flame-relay-sconce/Forged_iron_albedo.png",
+      "roughness": 0.6700000166893005,
+      "metallic": 0.5600000023841858,
+      "kind": "metal",
+      "doubleSided": true
+    },
+    "flame-relay-sconce.Bronze": {
+      "albedo": "assets/cooked/materials/flame-relay-sconce/Bronze_albedo.png",
+      "roughness": 0.5400000214576721,
+      "metallic": 0.6700000166893005,
+      "kind": "metal",
+      "doubleSided": true
+    },
+    "flame-relay-sconce.Burnished_ridges": {
+      "albedo": "assets/cooked/materials/flame-relay-sconce/Burnished_ridges_albedo.png",
+      "roughness": 0.4000000059604645,
+      "metallic": 0.6800000071525574,
+      "kind": "metal",
+      "doubleSided": true
+    },
+    "flame-relay-sconce.Honey_facets": {
+      "tint": "#f09a35",
+      "roughness": 0.2800000011920929,
+      "metallic": 0.10000000149011612,
+      "emissive": {
+        "color": "#d4882e",
+        "strength": 1
+      },
+      "kind": "emissive",
+      "doubleSided": true
+    },
+    "flame-relay-sconce.Basalt_slate": {
+      "albedo": "assets/cooked/materials/flame-relay-sconce/Basalt_slate_albedo.png",
+      "roughness": 0.8299999833106995,
+      "metallic": 0,
+      "doubleSided": true
+    },
+    "flame-relay-sconce.Kindled_amber": {
+      "tint": "#d45f1d",
+      "roughness": 0.30000001192092896,
+      "metallic": 0.12999999523162842,
+      "emissive": {
+        "color": "#a04613",
+        "strength": 1
+      },
+      "kind": "emissive",
+      "doubleSided": true
+    },
+    "flame-relay-sconce.Smoked_amber": {
+      "tint": "#7c3514",
+      "roughness": 0.33000001311302185,
+      "metallic": 0.14000000059604645,
+      "emissive": {
+        "color": "#391405",
+        "strength": 1
+      },
+      "kind": "emissive",
+      "doubleSided": true
+    }
+  }
+}
