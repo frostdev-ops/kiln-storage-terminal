@@ -203,8 +203,9 @@ internal sealed partial class LedgerCirculation
             return StockSnapshot.Notice(number, StockStatus.Unavailable);
 
         var bound = bindings?.Chests.Select(chest => chest.Id).ToHashSet() ?? [];
-        // A bound chest carrying a neighbour's mark after a restart gets its own back first, so it is not offered again.
-        if (bindings is { Chests.Count: > 0 }) FindPlaced(bindings);
+        // Chests carrying a neighbour's mark after a restart give it back first, whichever ledger binds it: a bound chest
+        // is then not offered again, and binding a chest cannot write its own mark over another chest's.
+        RehomeMarks();
         var limit = LedgerRules.MaxBindings - bound.Count;
         if (limit <= 0) return StockSnapshot.Notice(number, StockStatus.Full);
         var candidates = new List<(EntityInfo Info, double Distance, string Name)>();
@@ -445,43 +446,61 @@ internal sealed partial class LedgerCirculation
         return placed;
     }
 
+    // Kiln.Saves hands a prop's saved data only to a loaded entity of its template within this distance of where it was
+    // saved (EntityTable.StaticRadius); 5 cm more covers the rounding of saved positions.
+    private const double KilnMatchReach = 0.5 + 0.05;
+
     // After a restart Kiln.Saves gives a chest's saved data to a loaded chest of the same kind within 0.5 m of where it was
     // saved: on a read, the first such record it finds, not the nearest. Two chests of one kind side by side (a stacked or
     // packed storage wall) can so come back with each other's marks, and both bindings read as missing (Oryx593, 0.6.0).
-    // A mark names the place its chest was bound at: each mark that does not match the chest carrying it goes to the
-    // chest of that kind standing exactly there, unless that chest already has a mark that matches it. A chest left
-    // holding only a neighbour's moved mark loses it. Returns how many marks moved.
+    // A mark names the place its chest was bound at: each mark that does not match the chest carrying it, on a chest
+    // within Kiln's 0.5 m of that place, goes to the one chest of that kind standing exactly there, unless that chest's
+    // own mark matches it. A mark farther from its place did not come from a restart: Kiln keeps a chest's data on a
+    // reused entity number of the same kind, so it rode along when its chest was picked up and placed elsewhere, and that
+    // binding stays missing. Two chests at the place, or two different marks for one chest: nothing tells which is right,
+    // so those marks stay where they are. Every mark is on its chest before any is taken off a neighbour, and a chest left
+    // holding only a mark that moved loses it. Returns how many marks moved.
     [RequiresCapability("kiln.saves")]
     [RequiresCapability("kiln.spawn")]
     [RequiresCapability("spawn.entities")]
     private static int RehomeMarks()
     {
+        // Without the game's entity scan nothing can be looked up at a mark's place: readings go on as before 0.7.1.
+        if (!Capabilities.Is("spawn.entities")) return 0;
         var strays = new List<(EntityId Host, ChestMark Mark, Guid Template)>();
         foreach (var entity in EntityData.Entities)
-            if (EntityData.TryGet<ChestMark>(entity, ChestKey, out var mark) && mark.Position is not null &&
+            if (EntityData.TryGet<ChestMark>(entity, ChestKey, out var mark) && mark.Id != Guid.Empty && mark.Position is { } place &&
                 Spawn.Inspect(entity) is { Template: { } template } info && IsStorageChest(template) &&
-                !SamePlacement(mark.SpawnTime, mark.Position, info))
+                !SamePlacement(mark.SpawnTime, mark.Position, info) && info.Position.DistanceTo(place) <= KilnMatchReach)
                 strays.Add((entity, mark, template));
         if (strays.Count == 0) return 0;
 
-        var strayHosts = strays.Select(stray => stray.Host).ToHashSet();
-        var moves = new Dictionary<EntityId, ChestMark>();
+        var claims = new Dictionary<EntityId, List<(EntityId Host, ChestMark Mark)>>();
         foreach (var (host, mark, template) in strays)
+        {
+            EntityId home = default;
+            EntityInfo? homeInfo = null;
+            int found = 0;
             foreach (var chest in Spawn.Find(template, mark.Position!.Value, 0.05, 4))
-            {
-                if (chest == host || Spawn.Inspect(chest) is not { Template: { } kind } info || kind != template ||
-                    !SamePlacement(mark.SpawnTime, mark.Position, info)) continue;
-                // Two marks for one place, or a chest whose own mark matches it: leave both as they are.
-                if (moves.ContainsKey(chest) || (!strayHosts.Contains(chest) && EntityData.TryGet<ChestMark>(chest, ChestKey, out _)))
-                    break;
-                moves.Add(chest, mark);
-                break;
-            }
+                if (chest != host && Spawn.Inspect(chest) is { Template: { } kind } info && kind == template &&
+                    SamePlacement(mark.SpawnTime, mark.Position, info) && found++ == 0)
+                    (home, homeInfo) = (chest, info);
+            if (found != 1) continue;
+            // A chest whose own mark matches it keeps it (a mark saved without a place matches any place).
+            if (EntityData.TryGet<ChestMark>(home, ChestKey, out var own) && own.Id != Guid.Empty &&
+                SamePlacement(own.SpawnTime, own.Position, homeInfo!))
+                continue;
+            if (!claims.TryGetValue(home, out var claim)) claims[home] = claim = [];
+            claim.Add((host, mark));
+        }
+        var moves = claims.Where(claim => claim.Value.Select(c => c.Mark.Id).Distinct().Count() == 1).ToList();
         if (moves.Count == 0) return 0;
 
-        foreach (var (chest, mark) in moves) EntityData.Set(chest, ChestKey, mark);
-        foreach (var (host, mark, _) in strays)
-            if (!moves.ContainsKey(host) && moves.ContainsValue(mark)) EntityData.Remove(host, ChestKey);
+        foreach (var (chest, claim) in moves) EntityData.Set(chest, ChestKey, claim[0].Mark);
+        var homes = moves.Select(move => move.Key).ToHashSet();
+        foreach (var (_, claim) in moves)
+            foreach (var (host, _) in claim)
+                if (!homes.Contains(host)) EntityData.Remove(host, ChestKey);
         Log?.Info($"Flamebound Ledger: {moves.Count} bound chest mark(s) were on a neighbouring chest of the same kind " +
             "(Kiln matched them there after a restart); each is back on the chest standing where it was bound.");
         return moves.Count;

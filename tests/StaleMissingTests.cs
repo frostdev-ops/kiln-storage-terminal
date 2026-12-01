@@ -14,21 +14,25 @@ namespace KilnStorageTerminal.Tests;
 public sealed class StaleMissingTests
 {
     private static readonly Guid SmallChest = new("65baa890-022a-454b-9cb7-b92cb8c06cd4");
-    private static readonly WorldPosition A = new(10, 2, 10), B = new(10.5, 2, 10), C = new(10, 2.5, 10);
+    private static readonly Guid LargeChest = new("bdebd6a9-9e59-4c65-b056-ad0070db97dc");
+    // A, B and E are each within Kiln's 0.5 m of the others; C is 0.5 m above A; F is 3 m from A.
+    private static readonly WorldPosition A = new(10, 2, 10), B = new(10.5, 2, 10), C = new(10, 2.5, 10),
+        E = new(10.25, 2, 10.4), F = new(13, 2, 10);
 
     private static (KilnHarness Kiln, ModHandle Mod) Start()
     {
         var kiln = new KilnHarness();
         var mod = kiln.Load<KilnStorageTerminalMod>();
         kiln.Spawned.AddTemplate("Small Chest", TemplateKind.Prop, "Small Chest", SmallChest);
+        kiln.Spawned.AddTemplate("Large Chest", TemplateKind.Prop, "Large Chest", LargeChest);
         kiln.Step();
         return (kiln, mod);
     }
 
     // A chest the game loaded from its save: no SpawnTime (so a mark written for it has none either).
-    private static EntityId Restored(KilnHarness kiln, WorldPosition at)
+    private static EntityId Restored(KilnHarness kiln, WorldPosition at, string template = "Small Chest")
     {
-        var placed = Spawn.TryEntity("Small Chest", at);
+        var placed = Spawn.TryEntity(template, at);
         Assert.True(placed.Ok, placed.Reason);
         kiln.Entities.Remove<Kiln.Ecs.SpawnTime>(placed.Entity);
         Assert.Null(Spawn.Inspect(placed.Entity)!.SpawnTime);
@@ -124,6 +128,150 @@ public sealed class StaleMissingTests
 
             Assert.Empty(LedgerCirculation.FindPlaced(Bindings(idA)));
             Assert.Equal(other, MarkOn(chestA)?.Id);
+            // The mark that found no chest to go to is not dropped either.
+            Assert.Equal(idA, MarkOn(neighbour)?.Id);
+        });
+    }
+
+    [Fact]
+    public void ThreeChestsThatCameBackWithRotatedMarksAreNotMissing()
+    {
+        var (kiln, mod) = Start();
+        using var _ = kiln;
+        kiln.As(mod, () =>
+        {
+            Guid idA = Guid.NewGuid(), idB = Guid.NewGuid(), idE = Guid.NewGuid();
+            var chestA = Restored(kiln, A);
+            var chestB = Restored(kiln, B);
+            var chestE = Restored(kiln, E);
+            EntityData.Set(chestA, LedgerCirculation.ChestKey, MarkFor(idB, B));
+            EntityData.Set(chestB, LedgerCirculation.ChestKey, MarkFor(idE, E));
+            EntityData.Set(chestE, LedgerCirculation.ChestKey, MarkFor(idA, A));
+
+            var placed = LedgerCirculation.FindPlaced(Bindings(idA, idB, idE));
+            Assert.Equal((chestA, chestB, chestE), (placed[idA].Entity, placed[idB].Entity, placed[idE].Entity));
+            Assert.Equal((idA, idB, idE), (MarkOn(chestA)?.Id, MarkOn(chestB)?.Id, MarkOn(chestE)?.Id));
+        });
+    }
+
+    [Fact]
+    public void AReadingOfAnotherLedgerPutsTheMarksBackForBoth()
+    {
+        var (kiln, mod) = Start();
+        using var _ = kiln;
+        kiln.As(mod, () =>
+        {
+            // Chest A is bound to two ledgers, chest B to the second only: the second ledger's reading fixes both.
+            Guid idA = Guid.NewGuid(), idB = Guid.NewGuid();
+            var chestA = Restored(kiln, A);
+            var chestB = Restored(kiln, B);
+            EntityData.Set(chestA, LedgerCirculation.ChestKey, MarkFor(idB, B));
+            EntityData.Set(chestB, LedgerCirculation.ChestKey, MarkFor(idA, A));
+
+            Assert.Equal(chestB, Assert.Contains(idB, LedgerCirculation.FindPlaced(Bindings(idB))).Entity);
+            Assert.Equal(chestA, Assert.Contains(idA, LedgerCirculation.FindPlaced(Bindings(idA))).Entity);
+            Assert.Equal(2, LedgerCirculation.FindPlaced(Bindings(idA, idB)).Count);
+        });
+    }
+
+    [Fact]
+    public void AMarkThatRodeAlongWithAChestPlacedElsewhereStaysMissing()
+    {
+        var (kiln, mod) = Start();
+        using var _ = kiln;
+        kiln.As(mod, () =>
+        {
+            // Chest A was picked up and a chest placed 3 m away took its entity number and so its mark (Kiln keeps a
+            // chest's data on a reused number of the same kind). After a restart another chest stands where A was:
+            // it is not A, and the old binding stays missing.
+            var idA = Guid.NewGuid();
+            var moved = Restored(kiln, F);
+            var newcomer = Restored(kiln, A);
+            EntityData.Set(moved, LedgerCirculation.ChestKey, MarkFor(idA, A));
+
+            Assert.Empty(LedgerCirculation.FindPlaced(Bindings(idA)));
+            Assert.Null(MarkOn(newcomer));
+            Assert.Equal(idA, MarkOn(moved)?.Id);
+        });
+    }
+
+    [Fact]
+    public void TwoMarksForOnePlaceBothStayWhereTheyAre()
+    {
+        var (kiln, mod) = Start();
+        using var _ = kiln;
+        kiln.As(mod, () =>
+        {
+            Guid first = Guid.NewGuid(), second = Guid.NewGuid();
+            var chestA = Restored(kiln, A);
+            var nextB = Restored(kiln, B);
+            var nextC = Restored(kiln, C);
+            EntityData.Set(nextB, LedgerCirculation.ChestKey, MarkFor(first, A));
+            EntityData.Set(nextC, LedgerCirculation.ChestKey, MarkFor(second, A));
+
+            Assert.Empty(LedgerCirculation.FindPlaced(Bindings(first, second)));
+            Assert.Null(MarkOn(chestA));
+            Assert.Equal((first, second), (MarkOn(nextB)?.Id, MarkOn(nextC)?.Id));
+        });
+    }
+
+    [Fact]
+    public void TwoChestsAtTheMarksPlaceGetNeither()
+    {
+        var (kiln, mod) = Start();
+        using var _ = kiln;
+        kiln.As(mod, () =>
+        {
+            var idA = Guid.NewGuid();
+            var one = Restored(kiln, A);
+            var two = Restored(kiln, new(A.X + 0.01, A.Y, A.Z));
+            var neighbour = Restored(kiln, B);
+            EntityData.Set(neighbour, LedgerCirculation.ChestKey, MarkFor(idA, A));
+
+            Assert.Empty(LedgerCirculation.FindPlaced(Bindings(idA)));
+            Assert.Null(MarkOn(one));
+            Assert.Null(MarkOn(two));
+            Assert.Equal(idA, MarkOn(neighbour)?.Id);
+        });
+    }
+
+    [Fact]
+    public void AChestOfAnotherKindAtTheMarksPlaceDoesNotGetIt()
+    {
+        var (kiln, mod) = Start();
+        using var _ = kiln;
+        kiln.As(mod, () =>
+        {
+            var idA = Guid.NewGuid();
+            var large = Restored(kiln, A, "Large Chest");
+            var small = Restored(kiln, B);
+            EntityData.Set(small, LedgerCirculation.ChestKey, MarkFor(idA, A));
+
+            Assert.Empty(LedgerCirculation.FindPlaced(Bindings(idA)));
+            Assert.Null(MarkOn(large));
+            Assert.Equal(idA, MarkOn(small)?.Id);
+        });
+    }
+
+    [Fact]
+    public void WithoutTheEntityScanReadingsGoOnAndNoMarkMoves()
+    {
+        var (kiln, mod) = Start();
+        using var _ = kiln;
+        kiln.As(mod, () =>
+        {
+            Guid idA = Guid.NewGuid(), idB = Guid.NewGuid();
+            var chestA = Restored(kiln, A);
+            var chestB = Restored(kiln, B);
+            EntityData.Set(chestA, LedgerCirculation.ChestKey, MarkFor(idB, B));
+            EntityData.Set(chestB, LedgerCirculation.ChestKey, MarkFor(idA, A));
+
+            kiln.Capabilities.Override("spawn.entities", false);
+            Assert.Empty(LedgerCirculation.FindPlaced(Bindings(idA, idB)));
+            Assert.Equal((idB, idA), (MarkOn(chestA)?.Id, MarkOn(chestB)?.Id));
+
+            kiln.Capabilities.ClearOverride("spawn.entities");
+            Assert.Equal(2, LedgerCirculation.FindPlaced(Bindings(idA, idB)).Count);
         });
     }
 }
