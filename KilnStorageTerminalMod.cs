@@ -7,6 +7,7 @@ public sealed class KilnStorageTerminalMod : Mod
     private readonly LedgerCirculation _ledger = new();
     private readonly RelayFlame _flame = new();
     private LedgerParticleView? _particles;
+    private LedgerViewSettings? _views;
     private NetChannel? _channel;
     private TerminalPanel? _terminal;
     private LedgerOpened? _clientVisit;
@@ -32,10 +33,12 @@ public sealed class KilnStorageTerminalMod : Mod
         Context.Tick.Pre += TickFlame;
         if (Client.IsClient)
         {
-            _particles = new(Config.Register<LedgerClientSettings>(ConfigKind.Client));
+            var settings = Config.Register<LedgerClientSettings>(ConfigKind.Client);
+            _particles = new(settings);
+            _views = new(settings, Context.Scheduler.Post);
             Client.Tick += _particles.Tick;
             _terminal = new TerminalPanel(Request, RequestRange, RequestItem, () => _particles?.Visible ?? true,
-                () => Context.Scheduler.Post(() => _particles?.Toggle()));
+                () => Context.Scheduler.Post(() => _particles?.Toggle()), _views);
             _terminal.Start();
         }
         Log.Info("Flamebound Ledger loaded.");
@@ -207,6 +210,8 @@ public sealed class KilnStorageTerminalMod : Mod
             particles.Dispose();
             _particles = null;
         }
+        _views?.Dispose();
+        _views = null;
         _channel?.Dispose();
     }
 }

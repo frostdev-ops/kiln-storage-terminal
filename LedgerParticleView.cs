@@ -2,11 +2,6 @@ using Kiln;
 
 namespace KilnStorageTerminal;
 
-internal sealed class LedgerClientSettings
-{
-    public bool ShowParticles { get; set; } = true;
-}
-
 internal sealed class LedgerParticleView : IDisposable
 {
     private static readonly VfxId Kindle = VfxId.Named("kiln-storage-terminal", "kindled-relay");
