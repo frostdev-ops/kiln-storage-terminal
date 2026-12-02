@@ -19,7 +19,14 @@
           "InventorySetup.genericSlotCount": 1,
           "InventorySetup.availableSlotCount": 1,
           "InteractionOfferRuntime.defaultVerbId": 1662597084,
-          "InteractionOfferRuntime.defaultSequence": 279711371
+          "InteractionOfferRuntime.defaultSequence": 279711371,
+          "ColliderResourceComponent.colliders[0].dataArray[0].offset.x": 0,
+          "ColliderResourceComponent.colliders[0].dataArray[0].shape.halfSize.x": 0.438,
+          "ColliderResourceComponent.colliders[0].dataArray[0].offset.y": 0.347,
+          "ColliderResourceComponent.colliders[0].dataArray[0].shape.halfSize.y": 0.341,
+          "ColliderResourceComponent.colliders[0].dataArray[0].offset.z": 0.03,
+          "ColliderResourceComponent.colliders[0].dataArray[0].shape.halfSize.z": 0.308,
+          "ColliderResourceComponent.colliders[0].joltObjects[0].hash": 3894202687
         }
       }
     ]
@@ -35,12 +42,12 @@
         "icon": "assets/icons/flamebound-ledger.png",
         "fields": {
           "equipment.buildZoneRequired": true,
-          "equipment.placementAABBmin.x": -0.44,
-          "equipment.placementAABBmin.y": 0,
-          "equipment.placementAABBmin.z": -0.34,
-          "equipment.placementAABBmax.x": 0.44,
-          "equipment.placementAABBmax.y": 0.72,
-          "equipment.placementAABBmax.z": 0.34
+          "equipment.placementAABBmin.x": -0.438,
+          "equipment.placementAABBmin.y": 0.006,
+          "equipment.placementAABBmin.z": -0.278,
+          "equipment.placementAABBmax.x": 0.438,
+          "equipment.placementAABBmax.y": 0.688,
+          "equipment.placementAABBmax.z": 0.338
         },
         "refs": {
           "iconModel": "616ff370-4fd9-5bbe-82e5-9d4cb493ba78",
@@ -57,6 +64,17 @@
         "icon": "assets/icons/ledger-page.png"
       }
     ]
+  },
+  "itemdata": {
+    "kiln-storage-terminal.flamebound-ledger": {
+      "equipment.placementColliders[0].dataArray[0].offset.x": 0,
+      "equipment.placementColliders[0].dataArray[0].shape.halfSize.x": 0.438,
+      "equipment.placementColliders[0].dataArray[0].offset.y": 0.347,
+      "equipment.placementColliders[0].dataArray[0].shape.halfSize.y": 0.341,
+      "equipment.placementColliders[0].dataArray[0].offset.z": 0.03,
+      "equipment.placementColliders[0].dataArray[0].shape.halfSize.z": 0.308,
+      "equipment.placementColliders[0].joltObjects[0].hash": 3894202687
+    }
   },
   "recipes": {
     "add": [

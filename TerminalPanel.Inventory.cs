@@ -671,7 +671,7 @@ internal sealed partial class TerminalPanel
         float x0 = info.X + k.U(35), x1 = info.X + info.Width - k.U(35);
         var heading = !_ready ? _pending is not null ? "Reading the Flame…" : "Not read yet"
             : _items.Length == 0 ? "Nothing stored" : $"{Plural(_total, "item", "items")} stored";
-        var top = LedgerLook.InspectorHead(k, info, LedgerLook.Picture.Ledger, "Flamebound Ledger", heading);
+        var top = LedgerLook.InspectorHead(k, info, LedgerIcon(), "Flamebound Ledger", heading);
         var bottom = k.InspectorFootBottom(info);
         var bh = k.U(k.Tokens.Metric(UiMetric.ButtonHeight));
         var (bx0, bx1, y) = LedgerLook.BeginBody(k, "##ledger.overview", x0, x1, top, bottom - bh - k.U(16));
@@ -707,7 +707,7 @@ internal sealed partial class TerminalPanel
     private void StockInspector(UiDraw ui, UiKit k, UiRect info, NamedStock item)
     {
         float x0 = info.X + k.U(35), x1 = info.X + info.Width - k.U(35);
-        var top = LedgerLook.InspectorHead(k, info, new(item.Icon), "Stored item", item.Name);
+        var top = LedgerLook.InspectorHead(k, info, Ui.ItemImage(item.Icon), "Stored item", item.Name);
         var bottom = k.InspectorFootBottom(info);
         var bh = k.U(k.Tokens.Metric(UiMetric.ButtonHeight));
         var (bx0, bx1, y) = LedgerLook.BeginBody(k, "##ledger.stockinfo", x0, x1, top, bottom - bh - k.U(16));
@@ -744,7 +744,7 @@ internal sealed partial class TerminalPanel
     {
         float x0 = info.X + k.U(35), x1 = info.X + info.Width - k.U(35);
         var empty = slot.Item.IsNone;
-        var top = LedgerLook.InspectorHead(k, info, new(empty ? default : slot.Face), $"Backpack · slot {SlotNumber(slot)}", BagLabel(slot));
+        var top = LedgerLook.InspectorHead(k, info, Ui.ItemImage(empty ? default : slot.Face), $"Backpack · slot {SlotNumber(slot)}", BagLabel(slot));
         var bottom = k.InspectorFootBottom(info);
         var bh = k.U(k.Tokens.Metric(UiMetric.ButtonHeight));
         var (bx0, bx1, y) = LedgerLook.BeginBody(k, "##ledger.baginfo", x0, x1, top, bottom - bh - k.U(16));

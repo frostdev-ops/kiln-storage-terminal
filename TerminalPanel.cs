@@ -2,7 +2,7 @@ using Kiln;
 
 namespace KilnStorageTerminal;
 
-// The ledger's screen (0.8.0): Kiln's game look and its UI kit (UiKit, mod API 0.2.36). A framed Ui.Screen holds the list
+// The ledger's screen (0.8.0): Kiln's game look and its UI kit (UiKit, mod API 0.2.37). A framed Ui.Screen holds the list
 // "book" beside the framed inspector, as Kiln's own pages: the book's Items tab is the stock of the bound chests over the
 // backpack (drag and drop between them through Kiln's checked moves), its Chests tab the ledger's network (bound chests,
 // relays, Ledger Pages, the range guides); the inspector shows what is picked; the window's foot has the ledger's last
@@ -642,21 +642,6 @@ internal sealed partial class TerminalPanel(Func<LedgerRequest, bool> request, F
         return hints;
     }
 
-    /// <summary>About how wide the hint bar draws <paramref name="hints"/> (a little more than it does: key caps and glyphs
-    /// are taken at their widest), so the message beside it never runs into it.</summary>
-    private static float HintsWidth(UiKit k, UiHint[] hints, bool pad)
-    {
-        float w = 0;
-        foreach (var hint in hints)
-        {
-            var caps = pad ? 1 : (hint.Key ?? (hint.Action == UiHintAction.Search ? "Ctrl+F" : "Esc")).AsSpan().Count('+') + 1;
-            w += caps * k.U(pad ? 40 : 52) + k.U(8);
-            // the hint bar's words are about 1.4 times the control text (measured in the preview at 100 % and 140 % text)
-            if (hint.Label.Length > 0) w += k.Measure(hint.Label, GameTextStyle.UiControl, 21).Width * 1.4f + k.U(28);
-        }
-        return w;
-    }
-
     /// <summary>The foot's message: its text, and a badge with words for a request on its way, a warning or an old reading
     /// (none for a plain message).</summary>
     internal readonly record struct StatusLine(string Text, string? Badge, UiTone Tone);
@@ -676,7 +661,7 @@ internal sealed partial class TerminalPanel(Func<LedgerRequest, bool> request, F
         var hints = HintsFor(Mode, pad, BackSteps);
         float want = line.Text.Length == 0 ? 0 : Math.Min(k.Measure(line.Text, GameTextStyle.UiControl, 21).Width, k.U(560))
             + (line.Badge is { } b0 ? LedgerLook.BadgeWidth(k, b0) + k.U(12) : 0);
-        if (want > 0 && strip.Width - HintsWidth(k, hints, pad) - k.U(40) < want) hints = HintsFor(Mode, pad, BackSteps, compact: true);
+        if (want > 0 && strip.Width - ui.MeasureHintBar(hints).Width - k.U(40) < want) hints = HintsFor(Mode, pad, BackSteps, compact: true);
         ui.PlaceNextWidget(strip.X, strip.Y, strip.X + strip.Width, strip.Y + strip.Height);
         var clicked = ui.HintBar(hints);
         if (clicked >= 0 && clicked < hints.Length && HasTopScreen())
@@ -691,7 +676,7 @@ internal sealed partial class TerminalPanel(Func<LedgerRequest, bool> request, F
         }
 
         if (line.Text.Length == 0) return;
-        float x = strip.X + k.U(10), cy = strip.Y + strip.Height / 2, room = strip.Width - HintsWidth(k, hints, pad) - k.U(50);
+        float x = strip.X + k.U(10), cy = strip.Y + strip.Height / 2, room = strip.Width - ui.MeasureHintBar(hints).Width - k.U(50);
         if (line.Badge is { } badge)
         {
             var bw = LedgerLook.BadgeWidth(k, badge);

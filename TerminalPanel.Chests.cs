@@ -218,7 +218,7 @@ internal sealed partial class TerminalPanel
         float x0 = info.X + k.U(35), x1 = info.X + info.Width - k.U(35);
         int present = _bindings.Count(row => row.Present), missing = _bindings.Count(row => row.Missing);
         var heading = _bindings.Length == 0 ? "No chests bound" : $"{present:N0} of {Plural(_bindings.Length, "chest", "chests")} in reach";
-        var top = LedgerLook.InspectorHead(k, info, LedgerLook.Picture.Ledger, "Ledger network", heading);
+        var top = LedgerLook.InspectorHead(k, info, LedgerIcon(), "Ledger network", heading);
         var bottom = k.InspectorFootBottom(info);
         var bh = k.U(k.Tokens.Metric(UiMetric.ButtonHeight));
         var idle = _pending is null;
@@ -414,7 +414,7 @@ internal sealed partial class TerminalPanel
             return;
         }
 
-        var head = LedgerLook.InspectorHead(k, info, LedgerLook.Picture.Ledger, "Chests in reach",
+        var head = LedgerLook.InspectorHead(k, info, LedgerIcon(), "Chests in reach",
             _nearby.Length == 0 ? "None unbound" : Plural(_nearby.Length, "unbound chest", "unbound chests"));
         var (ox0, ox1, oy) = LedgerLook.BeginBody(k, "##ledger.nearby.info", x0, x1, head, bottom - bh - k.U(16));
         oy += k.Paragraph(ox0, oy, ox1 - ox0, pageLine, GameTextStyle.UiBody, 24, pages > 0 ? UiToken.Sub : UiToken.Warn, lineGap: 1.36f);

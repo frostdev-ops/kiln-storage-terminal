@@ -13,10 +13,38 @@ crystal in the glTF. Since 0.7.2 they also check the six recipes in `content/led
 Alchemist (`"unlock": "base"` from the Alchemist Apprentice Set), keeps its tab and cost, and the relays keep the GUIDs
 their blocks gave them (the GUIDs Kiln 0.2.0-dev.32.8 logged for 0.7.1's relay recipes).
 
-`kiln lint .` (0.2.0-dev.32.6) reports KL401 "no item" for `kiln-storage-terminal.flame-relay-sconce`, `-brazier` and
+`kiln lint .` (also with published 0.2.0-dev.32.9) reports KL401 "no item" for `kiln-storage-terminal.flame-relay-sconce`, `-brazier` and
 `-hanging` in `content/ledger.json`: those items come from `blocks/relay.json`, which the linter does not read for a data
 pack's names (the stone relay passes only because the code names it). Kiln defines the block items and builds the
 recipes from them in the game, so these three are expected; anything else it reports is not.
+
+Since 0.8.0 they also check the rules behind the screen (LedgerScreenTests): the stock's order and search, the chest
+search and the chest states in words, the foot's message badges, the hint lists per view and device, the tile and slot
+grids, short counts, the split amount and that a typed amount moves only on Enter. The screen itself is drawn offline
+with Kiln's UI preview (tools/ui-preview in the Kiln repository): the mod's built DLL in a preview scene, with a reading
+put into its panel.
+
+The manifest requires Kiln 0.2.0-dev.32.9 or newer (`"dependencies": {"kiln": ">=0.2.0-dev.32.9"}`),
+mod API 0.2.37. Build and test with the published 32.9 SDK and TestKit, using the pinned NuGet feed. The same runtime
+floor applies in tests: Kiln.TestKit's real loader checks it. The SDK supplies `apiVersion` and `kilnBuild`.
+
+### Collision regression (0.8.0)
+
+`LedgerCollisionTests` compares the placed box, the item's placement collider and the placement AABB with all corners
+of the Ledger glTF's mesh bounds after node rotation and translation (X mirrored into game space), rounded outward to
+one millimetre. It also checks the new geometry-specific Jolt hash and the unchanged template GUID and storage slot.
+The regression failed before the override and passes with it. The original chest was read with Kiln's read-only KFC
+reader: `Prop_Storage_24_T1_Box` places `Prop_Decoration_T1_Storage_24`, with one static box in collider group 0, shape
+0, for both server and client. Its top is 1.008748 m; the Ledger model's top is 0.687388 m. The new box's top is 0.688 m.
+`content/ledger.json` sets the same reflected fields as Kiln's published `PropBlock` collider compiler, retaining the
+chest's inventory components, collision flags and the mod's released item/template GUIDs. The shape's new hash is
+FNV-1a of `BlockIds.Derive("kiln-storage-terminal", "collider",
+"flamebound-ledger:box:0,0.347,0.03:0.438,0.341,0.308")`; update it if the geometry changes.
+
+The four relay blocks already use `visual.model` without `visual.like`: Kiln 32.9 derives their bounds and collision
+from those glTFs (a box for floor/wall looks, the enclosing capsule for the hanging look). They need no raw overrides.
+`assets/physics.json` is for cloth and bone chains, not a placed prop's solid collision. No model cook or game launch
+was used for this fix; actual jumping/standing behaviour and already-placed Ledgers are unverified in a game client.
 
 ## In the game (0.7.2 recipe unlock)
 
@@ -31,18 +59,6 @@ Copper Bars saw none of the recipes with 0.7.1.
 3. Before the Alchemist is unlocked in a world, none of them is listed, like the Alchemist Apprentice Set.
 4. Dedicated server, 0.7.2 on the server and in the player's game: the same lists in the joined player's game, and
    crafting gives the item (the server crafts by recipe id, and 0.7.2 keeps every id).
-
-Since 0.8.0 they also check the rules behind the screen (LedgerScreenTests): the stock's order and search, the chest
-search and the chest states in words, the foot's message badges, the hint lists per view and device, the tile and slot
-grids, short counts, the split amount and that a typed amount moves only on Enter. The screen itself is drawn offline
-with Kiln's UI preview (tools/ui-preview in the Kiln repository): the mod's built DLL in a preview scene, with a reading
-put into its panel.
-
-The manifest needs Kiln 0.2.0-dev.32.9 or newer (`"dependencies": {"kiln": ">=0.2.0-dev.32.9"}`), and Kiln.TestKit's
-loader checks it against the Kiln version of the SDK it comes from. A released SDK knows its version; one packed from an
-unreleased Kiln tree says `0.2.0-dev`, which the floor refuses (every test that loads the mod fails with "needs Kiln
->=0.2.0-dev.32.9"). Against such a feed run `dotnet test tests -c Release -p:LedgerKilnFloor=false`; release zips are
-packed without that switch.
 
 ## In the game (0.7.0 relay looks)
 

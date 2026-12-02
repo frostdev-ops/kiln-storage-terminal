@@ -104,6 +104,8 @@ public sealed class LedgerScreenTests
             Assert.Equal("124k", LedgerLook.Short(124_400));
             Assert.Equal("1.2M", LedgerLook.Short(1_240_000));
             Assert.Equal("3.5B", LedgerLook.Short(3_500_000_000));
+            Assert.Equal("1000k", LedgerLook.Short(999_999));
+            Assert.Equal("120.4B", LedgerLook.Short(120_400_000_000));
         }
         finally
         {

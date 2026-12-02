@@ -24,12 +24,9 @@
     <OutputPath>bin/lab/$(Configuration)/</OutputPath>
   </PropertyGroup>
   <ItemGroup>
-    <!-- The Kiln floor: the screen is drawn with Kiln's UI kit (UiKit), new in 0.2.0-dev.32.9. Mod API 0.2.36 alone does not
-         say so (0.2.0-dev.32.3 to 32.8 provide it too, without the kit), so the manifest also needs Kiln 0.2.0-dev.32.9 or
-         newer: older Kilns refuse the mod ("needs Kiln ...") instead of failing at its first UiKit call. Released Kilns and
-         SDKs know their version; a TestKit packed from an unreleased Kiln tree says 0.2.0-dev, which the floor refuses: test
-         against such a feed with -p:LedgerKilnFloor=false (docs/TESTING.md). Never pack a release with it. -->
-    <KilnDependency Include="kiln" Version="&gt;=0.2.0-dev.32.9" Condition="'$(LedgerKilnFloor)' != 'false'" />
+    <!-- UiKit needs Kiln 0.2.0-dev.32.9, not just its mod API. The published SDK stamps apiVersion and kilnBuild;
+         keep the runtime floor in tests too, so the real loader checks the release's requirement. -->
+    <KilnDependency Include="kiln" Version="&gt;=0.2.0-dev.32.9" />
     <InternalsVisibleTo Include="KilnStorageTerminal.Tests" />
     <None Update="LICENSE" CopyToOutputDirectory="PreserveNewest" />
     <!-- the mod's icon in the Kiln Launcher, Kiln's in-game menu and the ledger's own screen (ModIcons) -->

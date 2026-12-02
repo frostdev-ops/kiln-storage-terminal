@@ -15,37 +15,9 @@ internal static class LedgerLook
     /// <summary>The ledger's reach and range guides: the game's Flame Altar.</summary>
     internal const string ReachIcon = "icons.baseInfo.iconFlameAltar";
 
-    private static readonly UiNineSliceOptions Stretched = new() { Stretch = true };
-
-    /// <summary>What the inspector's motif shows: an item's icon (its face), or this mod's icon.</summary>
-    internal readonly record struct Picture(ItemId Item, bool Mod = false)
-    {
-        internal static Picture Ledger => new(default, true);
-    }
-
-    /// <summary>
-    /// The inspector's head of <see cref="UiKit.InspectorTop"/> with a picture of the ledger's own in the motif (an item's
-    /// icon, the mod's icon): the same numbers (a 102-unit motif with a 61-unit picture over a warm rule, the gold caption in
-    /// capitals, the heading at 43 units in up to two lines). InspectorTop takes a game-art path only. Answers where the body
-    /// starts.
-    /// </summary>
-    internal static float InspectorHead(UiKit k, UiRect info, Picture picture, string caption, string heading)
-    {
-        float x0 = info.X + k.U(35), x1 = info.X + info.Width - k.U(35), y = info.Y + k.U(30);
-        float motif = k.U(102), size = k.U(61);
-        float px = x0 + k.U(2), py = y - k.U(4) + (motif - size) / 2;
-        if (picture.Mod)
-        {
-            if (!k.ModPicture(ModId, px, py, size)) Emblem(k, px, py, size, k.TokenColor(UiToken.Trim));
-        }
-        else Item(k, picture.Item, px, py, size);
-        k.Rule(x0, x1, y - k.U(4) + motif, UiToken.Divider, 0.8f);
-        y += motif + k.U(12);
-        k.Text(x0, y, caption.ToUpper(CultureInfo.CurrentCulture), GameTextStyle.UiCaption, 16, UiToken.CaptionGold);
-        y += k.LineHeight(GameTextStyle.UiCaption, 16) + k.U(9);
-        y += k.Paragraph(x0, y, x1 - x0, heading, GameTextStyle.UiWindowTitle, 43, maxLines: 2, lineGap: 1.1f) + k.U(12);
-        return y;
-    }
+    /// <summary>The kit's inspector head, with the caller's cached mod icon or an item's shared icon.</summary>
+    internal static float InspectorHead(UiKit k, UiRect info, UiImage? picture, string caption, string heading) =>
+        k.InspectorTop(info, picture, caption, heading);
 
     /// <summary>An item's icon as the game draws it in an inventory, <paramref name="size"/> pixels square at (x, y) screen
     /// pixels; Kiln's emblem where item icons are not drawn here (a build without them, an offline preview), never a blank.</summary>
@@ -71,25 +43,8 @@ internal static class LedgerLook
 
     /// <summary>The game's item slot: its dark ground (the slot mask), lit while the pointer is on it, the slot outline and a
     /// hairline edge; a chosen slot keeps a gold outline. The focus outline is <see cref="UiKit.Focus"/>'s.</summary>
-    internal static void Slot(UiKit k, float x0, float y0, float x1, float y1, bool hovered, bool chosen = false)
-    {
-        var ui = k.Draw;
-        var ground = k.TokenColor(UiToken.Badge);
-        var art = UiGameLook.Art(UiArt.Slot);
-        if (!(art is { State: UiArtState.Ready } && ui.NineSlice(art, x0, y0, x1, y1, ground, UiLayer.Window, Stretched)))
-            k.Rect(x0, y0, x1, y1, ground);
-        // the lower half lit by the edge colour, as the game's slots are lit from below
-        var mid = y0 + (y1 - y0) * 0.55f;
-        k.Rect(x0, mid, x1, y1, k.TokenColor(UiToken.Edge, 0.18f));
-        if (hovered) k.Rect(x0, y0, x1, y1, k.TokenColor(UiToken.Hover, 0.55f));
-        var outline = UiGameLook.Art(UiArt.SlotOutline);
-        if (outline is { State: UiArtState.Ready })
-            ui.NineSlice(outline, x0, y0, x1, y1, k.TokenColor(UiToken.FieldEdge, 0.7f), UiLayer.Window, Stretched);
-        k.Rect(x0, y0, x1, y1, k.TokenColor(UiToken.FieldEdge), Math.Max(1, k.U(1)));
-        if (!chosen) return;
-        var out1 = k.U(3);
-        k.Rect(x0 - out1, y0 - out1, x1 + out1, y1 + out1, k.TokenColor(UiToken.Gold), Math.Max(1, k.U(2)));
-    }
+    internal static void Slot(UiKit k, float x0, float y0, float x1, float y1, bool hovered, bool chosen = false) =>
+        k.ItemSlot(x0, y0, x1, y1, null, chosen, new UiItem { Hovered = hovered });
 
     /// <summary>A count in a slot's corner on a dark plate: the whole number while it fits, else a short one ("12.4k").</summary>
     internal static void Count(UiKit k, float right, float bottom, float room, long count, UiLayer layer = UiLayer.Window)
@@ -120,6 +75,8 @@ internal static class LedgerLook
     }
 
     /// <summary>A count in at most five characters: 9,999 as it is, then thousands, millions and billions.</summary>
+    // CountText rolls 999,999 up to 1M and rounds large billions differently. Keep the existing display here:
+    // swapping it is not behaviour-identical; Count also keeps the full number whenever the slot has room.
     internal static string Short(long count)
     {
         var c = CultureInfo.CurrentCulture;
@@ -162,7 +119,7 @@ internal static class LedgerLook
     }
 
     /// <summary>The width a state badge with <paramref name="text"/> takes (<see cref="UiKit.Badge"/>'s numbers).</summary>
-    internal static float BadgeWidth(UiKit k, string text) => k.U(2 * 9 + 11 + 7) + k.Measure(text, GameTextStyle.UiSecondary, 17).Width;
+    internal static float BadgeWidth(UiKit k, string text) => k.BadgeWidth(text);
 
     /// <summary>
     /// Starts an inspector's scrolling body between its head (<paramref name="top"/>) and its foot (<paramref

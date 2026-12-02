@@ -64,19 +64,21 @@ Choose **Show range** (in the **Ledger range** row's details, or in the Items ta
 
 The ledger and the four relay looks share carved limestone, bronze, and amber. Every model and its matching inventory icon was made in Blender. The ledger's screen is drawn with Kiln's UI kit (`UiKit`, Kiln 0.2.0-dev.32.9): the game's own font, frames, slots, buttons, sounds and controller glyphs, read from your game by Kiln at run time, with game inventory icons and an item-name search. It follows your Kiln size and text size. [Kiln model workflow](https://frostdev.io/kiln/wiki/models) · [Kiln UI kit](https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/ui-kit.md)
 
+The Ledger's solid and placement collision now follow its own model, rather than the taller cloned chest. Thanks to Oryx593 for the hitbox report. This correction is checked offline against the model's bounds; jumping on it has not been verified in the game. The relays already derive their collision from their own models.
+
 - `art/flamebound-ledger.blend`, `art/flame-relay.blend`, `art/flame-relay-sconce.blend`, `art/flame-relay-brazier.blend` and `art/flame-relay-hanging.blend` contain the editable models, materials, and render scenes.
 - `assets/models/` and `assets/icons/` contain the runtime source assets.
 - `blender -b -t 4 --python art/build_ledger.py` and `blender -b -t 4 --python art/build_relay.py` regenerate the assets. `art/build_relay.py` builds the stone relay by default, and the other looks with `-- sconce`, `-- brazier` or `-- hanging`; it prints each look's flame point, which `LedgerReach.RelayLooks` holds. `blender -b -t 4 --python art/build_ledger_page.py` renders the Ledger Page icon.
 
 ## Install
 
-The release targets **Kiln 0.2.0-dev.32.9** or newer (mod API 0.2.36): its screen is drawn with Kiln's UI kit, which ships in 0.2.0-dev.32.9. Older Kiln versions do not load it; on an older Kiln keep Flamebound Ledger 0.7.2. Import and enable the same release of the mod on the host and all clients, then restart the session: a 0.6 game does not know a 0.7 host's relay looks. The Kiln launcher cooks the original models and textures locally. [Kiln runtime](https://github.com/frostdev-ops/kiln/releases/tag/v0.2.0-dev.32.9) · [Flamebound Ledger releases](https://github.com/frostdev-ops/kiln-storage-terminal/releases)
+The release targets **Kiln 0.2.0-dev.32.9** or newer (mod API 0.2.37): its screen is drawn with Kiln's UI kit, which ships in 0.2.0-dev.32.9. Older Kiln versions do not load it; on an older Kiln keep Flamebound Ledger 0.7.2. Import and enable the same release of the mod on the host and all clients, then restart the session: a 0.6 game does not know a 0.7 host's relay looks. The Kiln launcher cooks the original models and textures locally. [Kiln runtime](https://github.com/frostdev-ops/kiln/releases/tag/v0.2.0-dev.32.9) · [Flamebound Ledger releases](https://github.com/frostdev-ops/kiln-storage-terminal/releases)
 
 Individual drag, quick-move, split, and controller transfers use Kiln’s checked inventory moves on the host, which ship in Kiln itself from 0.2.0-dev.31.30. Joining players need nothing extra. The host checks that the selected item, quantity, and gear instance still match when the move executes. If a slot changed while you dragged, it refuses the transfer. Quick stack, Take all, binding, and Ledger Pages use the stock Kiln inventory service.
 
 ## Build from source
 
-Use .NET 10 and the dev.32.9 Kiln CLI to build from source. The NuGet source is pinned to the matching MDK.
+Use .NET 10 and the published dev.32.9 Kiln SDK and CLI to build from source. `nuget.config`, `Kiln.Sdk` and `Kiln.TestKit` are pinned to that release. The SDK supplies mod API 0.2.37 and the manifest's `kilnBuild` stamp. Tests keep the same Kiln floor as the release.
 
 The packaged relay shader uses Kiln’s advanced particle hooks. When custom shaders are disabled, Kiln uses the same soft motes on a straight path. After editing `shaders/relay-drift.hlsl`, regenerate its packaged hook with `kiln-vfxcook shader build --mod .`.
 
