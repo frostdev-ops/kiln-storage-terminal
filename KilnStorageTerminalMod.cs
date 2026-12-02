@@ -69,10 +69,8 @@ public sealed class KilnStorageTerminalMod : Mod
         {
             if (CheckedTransfers.Available)
                 Log.Info("Ledger drag-and-drop is available on this host.");
-            else if (CheckedTransfers.Installed)
-                Log.Warn("Ledger drag-and-drop is off: this Kiln has checked inventory moves, but they are not available on this host right now.");
             else
-                Log.Warn("Ledger drag-and-drop is off: this Kiln has no checked inventory moves (they need Kiln 0.2.0-dev.31.30 or newer).");
+                Log.Warn("Ledger drag-and-drop is off: Kiln's checked inventory moves are not available on this host right now.");
             _loggedTransferStatus = true;
         }
         if (Client.IsHosting && e.Guest == Client.LocalPlayer)

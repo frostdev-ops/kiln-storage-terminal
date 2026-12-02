@@ -29,7 +29,7 @@ public sealed class ModTests
         Assert.False(available);
         Assert.Equal(ItemsStatus.Unavailable, result.Status);
         Assert.Equal(0, result.Done);
-        Assert.Contains(CheckedTransfers.Installed ? "not available" : "0.2.0-dev.31.30", result.Message);
+        Assert.Contains("not available on this host", result.Message);
     }
 
     [Fact]
