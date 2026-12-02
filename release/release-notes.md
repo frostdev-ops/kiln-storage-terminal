@@ -1,14 +1,25 @@
-# Flamebound Ledger 0.8.1
+# Flamebound Ledger 0.8.2
 
-- **See what is in one chest.** Pick a bound chest on the **Chests** tab and the inspector shows that chest's own slots, empty ones too, with each item's icon and count. Point at a stack (or focus it with a controller) to see its name.
+- **Pick how the Items tab looks.** A view picker beside the order switches between **Tiles** (icon, name and count, as before), **Icons** (the game's square slots with a count; the name is in the tooltip) and **List** (compact rows with the name and count). Each player's choice is kept in their own client config. Picking, drag and drop, split, the controller, the letter search and the inspector work the same in every view, and on a switch the item you picked stays in view.
+- **Tooltips like the game's.** Point at a stored item, a backpack slot or a chest's slot to see its name in its rarity's colour (Uncommon and up), the game's line under it (such as the weapon type), rarity and level, how many there are, tags such as **Equipped**, and the start of the game's description. The texts come from your own game, in its language, and follow it when you switch languages.
+- **More in the inspector.** It shows the same details with the whole description. If you looked at the item in the game's own inventory this session, it also lists what the game's item view said (power, armour, stats). A stored item made of several pieces of gear shows its highest rarity and its range of levels, such as "Up to Epic · Levels 5–12".
+- **Move items within your backpack.** Drag a stack onto another backpack slot to move it there, add it to a stack of the same item (up to its max stack) or swap the two, as in the game's own inventory. **Shift-drag** moves half the stack and **Ctrl-drag** asks how many. With a controller, press A on a stack to pick it up and A on another slot to put it there; B lets it go. Equipped items stay where they are. The host moves the items only while both slots still hold what you saw, then reads your backpack again.
+
+Also since 0.8.0:
+
+- **See what is in one chest.** Pick a bound chest on the **Chests** tab and the inspector shows that chest's own slots, empty ones too, with each item's icon and count.
 - **Take from that chest directly.** Click a stack to take one item into your backpack; **Shift-click** takes the whole stack. With a controller, A takes one item and the left face button the whole stack. The game puts the items where they fit in your backpack.
 - **Give a chest a name of its own in the ledger.** **Rename** on a bound chest sets a nickname, so two chests that the game names the same can be told apart. Only the ledger shows the nickname: the chest keeps its own name in the game, and the ledger still shows that name under the nickname. Clear the nickname to show the chest's own name again. The Chests tab's search finds a chest by either name. Renaming needs base-edit permission, as binding does. With a controller, typing a name needs an on-screen keyboard, such as Steam's.
-- **Quick stack**, **Take all** and **Unbind** work as before.
 - **The backpack matches the game's.** It shows eight slots to a row, as the game's inventory screen does, with every slot in its place. Empty slots no longer show an item with a "0". Equipped items that stay in your backpack, such as a spell chosen as ammunition, show in their place, dimmed, and the ledger leaves them there. Gear, tools and cans show no count, as in the game.
 - **Joined players get their backpack again.** On a dedicated server, or in another player's world, a backpack with such an empty slot did not arrive in earlier versions, so drag and drop and the other transfers stayed off. That is fixed.
 - **Dragging an item by its name holds it under the cursor.** The held icon now sits at the cursor instead of where the tile's icon was.
-- Your bindings, pages and placed ledgers are kept. Chests bound by earlier versions have no nickname until you give them one.
-- **The host and every player need 0.8.1.** The ledger's messages changed, so a 0.8.0 game cannot read a 0.8.1 host's ledger, or the other way around.
-- **Needs Kiln 0.2.0-dev.32.9** or newer, as 0.8.0 does.
+- **Quick stack**, **Take all** and **Unbind** work as before.
 
-**Download** `kiln-storage-terminal-0.8.1.zip` and import it into the Kiln Launcher. This release needs **Kiln 0.2.0-dev.32.9** or newer; the host and joining players need the same mod version.
+Before you update:
+
+- Your bindings, pages and placed ledgers are kept. Chests bound by earlier versions have no nickname until you give them one.
+- **Moving items within the backpack requires Kiln 0.2.0-dev.32.11 or newer on the host.** With an older Kiln on the host, everything else works and the backpack's inspector says that moves need the newer Kiln.
+- **Everyone needs 0.8.2: the host and every player.** The ledger's messages changed, so an older version cannot read a 0.8.2 host's ledger, or the other way around.
+- **Needs Kiln 0.2.0-dev.32.9** or newer for everything else, as 0.8.0 does.
+
+**Download** `kiln-storage-terminal-0.8.2.zip` and import it into the Kiln Launcher. This release needs **Kiln 0.2.0-dev.32.9** or newer, and **Kiln 0.2.0-dev.32.11** or newer on the host for moves within the backpack; the host and joining players need the same mod version.
