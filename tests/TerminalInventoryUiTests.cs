@@ -32,6 +32,18 @@ public sealed class TerminalInventoryUiTests
     }
 
     [Fact]
+    public void ATypedAmountMovesOnlyWhenEnterEndsTheEdit()
+    {
+        Assert.True(TerminalPanel.TypedAndEntered(submitted: true, enter: true, mouseDown: false));
+        // a click elsewhere (Cancel, a quick pick, the window) ends the edit too: it keeps the number, it moves nothing
+        Assert.False(TerminalPanel.TypedAndEntered(submitted: true, enter: false, mouseDown: true));
+        Assert.False(TerminalPanel.TypedAndEntered(submitted: true, enter: true, mouseDown: true));
+        // Tab, or the controller's A, ends it without Enter
+        Assert.False(TerminalPanel.TypedAndEntered(submitted: true, enter: false, mouseDown: false));
+        Assert.False(TerminalPanel.TypedAndEntered(submitted: false, enter: true, mouseDown: false));
+    }
+
+    [Fact]
     public void ControllerSearchOffersContinuationsInsideLocalizedNames()
     {
         TerminalPanel.NamedStock[] rows = [new("Blue Amber", 1, 2), new("Café Amethyst", 2, 3)];

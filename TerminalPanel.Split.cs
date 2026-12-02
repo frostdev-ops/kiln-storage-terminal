@@ -11,8 +11,10 @@ internal sealed partial class TerminalPanel
     private UiScreen? _splitScreen;
     private readonly UiKit _splitKit = new();
     private StackSplit? _split;
+    // the slider takes left / right (the Move hint's own keyboard legend is up / down)
     private static readonly UiHint[] SplitHints =
-        [new(UiHintAction.Move, "Amount"), new(UiHintAction.Confirm, "Choose"), new(UiHintAction.Back, "Cancel")];
+        [new(UiHintAction.Move, "Amount", "←+→"), new(UiHintAction.Confirm, "Choose"), new(UiHintAction.Back, "Cancel")];
+    private static readonly string[] QuickPicks = ["One##ledger.split.pick", "Half##ledger.split.pick", "All##ledger.split.pick"];
 
     private sealed class StackSplit(TerminalInventoryDrag.Source source, BackpackRow? target, int limit, bool fromDrop)
     {
@@ -75,6 +77,10 @@ internal sealed partial class TerminalPanel
     /// <paramref name="limit"/> (a typed number outside the range is kept inside it).</summary>
     internal static int SplitAmount(float value, int limit) =>
         limit <= 0 ? 0 : float.IsFinite(value) ? (int)Math.Clamp(MathF.Round(value), 1, limit) : 1;
+
+    /// <summary>Whether the slider's typed number should move the items now: its edit ended (<paramref name="submitted"/>)
+    /// with Enter, not with a click elsewhere (a mouse button is down on the frame a click ends it).</summary>
+    internal static bool TypedAndEntered(bool submitted, bool enter, bool mouseDown) => submitted && enter && !mouseDown;
 
     private void OpenSplit(TerminalInventoryDrag.Source source, BackpackRow? target = null, bool fromDrop = false)
     {
@@ -171,15 +177,19 @@ internal sealed partial class TerminalPanel
         if (ui.ValueSlider("##ledger.split.amount", ref value, 1, split.Limit, 1, "%.0f",
                 new UiWidgetOptions { DefaultFocus = true, Width = (x1 - x0) / k.Scale }))
             split.Amount = SplitAmount(value, split.Limit);
-        bool submitted = ui.LastWidget.Submitted;
+        // A typed number moves at once only when Enter ended the edit, as 0.7's quantity field did. The slider also answers
+        // Submitted when a click elsewhere ends the edit (Cancel, a quick pick, the window): that only keeps the number.
+        bool submitted = TypedAndEntered(ui.LastWidget.Submitted, ui.KeyPressed(UiKey.Enter),
+            ui.ButtonHeld(UiMouseButton.Left) || ui.ButtonHeld(UiMouseButton.Right));
         y += k.U(8) + ch + k.U(14);
         var bh = k.U(k.Tokens.Metric(UiMetric.ButtonHeight) * 0.8f);
         float px = x0, gap = k.U(10);
-        foreach (var (label, amount) in new[] { ("One", 1), ("Half", (split.Limit + 1) / 2), ("All", split.Limit) })
+        for (int i = 0; i < QuickPicks.Length; i++)
         {
-            var w = LedgerLook.ButtonWidth(k, label, 110);
+            int amount = i == 0 ? 1 : i == 1 ? (split.Limit + 1) / 2 : split.Limit;
+            var w = LedgerLook.ButtonWidth(k, QuickPicks[i], 110);
             ui.PlaceNextWidget(px, y, px + w, y + bh);
-            if (ui.ActionButton(label + "##ledger.split.pick", UiButtonKind.Secondary,
+            if (ui.ActionButton(QuickPicks[i], UiButtonKind.Secondary,
                     new UiWidgetOptions { Compact = true, Selected = split.Amount == amount }))
                 split.Amount = amount;
             px += w + gap;
