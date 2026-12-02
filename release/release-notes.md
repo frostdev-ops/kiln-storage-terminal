@@ -1,9 +1,8 @@
-# Flamebound Ledger 0.7.1
+# Flamebound Ledger 0.7.2
 
-- **Bound chests next to a chest of the same kind no longer read as missing after a restart.** When the server starts again, Kiln can give a chest's saved data to a neighbouring chest of the same kind (one within half a metre, as in a stacked or tightly packed storage wall). Two such chests could swap their ledger marks, and both then showed "Missing: picked up or destroyed" although nothing had moved. The ledger now puts each mark back on the chest standing where it was bound the next time it is read: those chests come back with their items and their pages, with no need to unbind and bind them again.
-- A chest that was really picked up or destroyed still reads as missing. Changing the chest reach or moving relays never makes a chest missing: they only decide whether a chest is in reach.
-- When the ledger puts marks back, the server log says so in one line (`Flamebound Ledger: ... bound chest mark(s) were on a neighbouring chest`).
-- Thanks to Oryx593 for reporting the missing chests.
+- **The Ledger, its Pages and the Flame Relays are listed at the Alchemist as soon as your world has the Alchemist.** Until now the game listed them only after your character had picked up one of their ingredients (Paper, Leather, Bronze Bars, Amber, Wax or Copper Bars): that is the game's rule for recipes that need no unlock. A character that had not picked any of them up found none of the six recipes, while the Alchemist's own recipes showed. They now unlock together with the Alchemist Apprentice Set.
+- Same places as before: the Flamebound Ledger and the four Flame Relay looks under Other Furniture, the Ledger Page under Resources. Same costs.
+- Ledgers, relays and pages you already have are not touched.
 - **Needs Kiln 0.2.0-dev.31.35** or newer, 0.2.0-dev.32 and its patches included. Update Kiln on the host and on every player's game first.
 
-**Download** `kiln-storage-terminal-0.7.1.zip` and import it into the Kiln Launcher. This release needs **Kiln 0.2.0-dev.31.35** or newer. The fix runs on the host (the dedicated server, or the player hosting the world); the host and joining players need the same mod version.
+**Download** `kiln-storage-terminal-0.7.2.zip` and import it into the Kiln Launcher. This release needs **Kiln 0.2.0-dev.31.35** or newer. The host and joining players need the same mod version.

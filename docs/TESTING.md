@@ -9,7 +9,19 @@ kiln lint .
 
 The unit tests load the mod in Kiln.TestKit and check the relay network, the particle wire format and, since 0.7.0,
 the four relay looks: their blocks, their cooked model ids, and that each look's flame point sits inside its own amber
-crystal in the glTF.
+crystal in the glTF. Since 0.7.2 they also check the six recipes in `content/ledger.json`: each unlocks with the
+Alchemist (`"unlock": "base"` from the Alchemist Apprentice Set), keeps its tab and cost, and the relays keep the GUIDs
+their blocks gave them.
+
+## In the game (0.7.2 recipe unlock)
+
+Use a character that has never picked up Paper, Leather, Bronze Bars, Amber, Wax or Copper Bars (a new character in a
+world that has the Alchemist, for example; free crafting off).
+
+1. At the Alchemist, Other Furniture lists the Flamebound Ledger and the four Flame Relay looks, and Resources lists the
+   Ledger Page, next to the Alchemist Apprentice Set. With 0.7.1 that character saw none of them.
+2. Each can be crafted for its usual cost, and asks for nothing more than it did in 0.7.1.
+3. In a world without the Alchemist, none of them is listed anywhere (the Alchemist's own recipes aren't either).
 
 ## In the game (0.7.0 relay looks)
 

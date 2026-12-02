@@ -17,6 +17,8 @@ A placeable storage ledger for Enshrouded. Embervale’s crafters set amber into
 
 Ledgers, relays, and pages made before 0.6.0 keep working: only their recipes moved from the Carpenter and the Workbench to the Alchemist. Flame Relays placed before 0.7.0 are the stone look and keep working unchanged.
 
+All six recipes are listed at the Alchemist as soon as your world has the Alchemist, together with the Alchemist Apprentice Set. Before 0.7.2 they were listed only once your character had picked up one of their ingredients (the game's rule for recipes that need no unlock), so a newer character could find none of them.
+
 ## Ledger Pages
 
 Each bound chest keeps one Ledger Page inside the ledger. The chest panel shows how many pages you carry. **Bind all** binds as many chests as you have pages for, in the order shown, and says how many it skipped. **Unbind** returns the chest’s page to your backpack. If your backpack has no room for it, the ledger refuses to unbind until you make room.
@@ -84,7 +86,7 @@ kiln lint .
 kiln pack -c Release -o dist/
 ```
 
-The dedicated lab verified bindings after restart, transfers through two relays, and checked target slots. For 0.5.1 it also moved real Ledger Pages between a character’s backpack and the ledger, including a full backpack, too few pages, and a restart. For 0.6.0 it checked Unbind all with a full and then a freed backpack, a removed chest reading Missing beside one out of reach, a lowered chest reach, and that the game's shape items name the hammer and the Decay Tool. The 0.7.0 relay looks are covered by unit tests (blocks, cooked model ids, each flame inside its crystal) and by the in-game steps in [docs/TESTING.md](docs/TESTING.md). The 0.7.1 fix for neighbouring chests of one kind that come back from a restart with each other's marks is covered by unit tests of the state that restart leaves; it has not run in the game. The particle shader was validated and rendered offscreen with the game’s shaders. The revised particles were also tested in the game before the visibility toggle was added.
+The dedicated lab verified bindings after restart, transfers through two relays, and checked target slots. For 0.5.1 it also moved real Ledger Pages between a character’s backpack and the ledger, including a full backpack, too few pages, and a restart. For 0.6.0 it checked Unbind all with a full and then a freed backpack, a removed chest reading Missing beside one out of reach, a lowered chest reach, and that the game's shape items name the hammer and the Decay Tool. The 0.7.0 relay looks are covered by unit tests (blocks, cooked model ids, each flame inside its crystal) and by the in-game steps in [docs/TESTING.md](docs/TESTING.md). The 0.7.1 fix for neighbouring chests of one kind that come back from a restart with each other's marks is covered by unit tests of the state that restart leaves; it has not run in the game. The 0.7.2 recipe unlock is checked by unit tests of the content pack and against the game's crafting menu code and data (build 27063612); it has not run in the game. The particle shader was validated and rendered offscreen with the game’s shaders. The revised particles were also tested in the game before the visibility toggle was added.
 
 Flamebound Ledger is an unofficial mod for Enshrouded. Source and original mod assets are released under the [MIT license](LICENSE).
 
