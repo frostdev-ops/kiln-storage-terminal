@@ -62,6 +62,8 @@ public sealed class LedgerScreenTests
         Assert.Contains(keys, hint => hint.Key == "Shift");
         Assert.Contains(keys, hint => hint.Key == "Ctrl");
         Assert.Equal("Back", TerminalPanel.HintsFor(TerminalPanel.PageMode.Nearby, pad: true, steps: true)[^1].Label);
+        // Esc always closes a Kiln screen: the keyboard's Back legend never says Back
+        Assert.Equal("Close", TerminalPanel.HintsFor(TerminalPanel.PageMode.Nearby, pad: false, steps: true)[^1].Label);
         Assert.All(Enum.GetValues<TerminalPanel.PageMode>(), mode =>
             Assert.Equal(UiHintAction.Back, TerminalPanel.HintsFor(mode, false, false)[^1].Action));
         // a narrow window keeps the hints that are not in the inspector, and Back
@@ -107,6 +109,24 @@ public sealed class LedgerScreenTests
         {
             System.Globalization.CultureInfo.CurrentCulture = culture;
         }
+    }
+
+    [Fact]
+    public void TilesShowCountsAndNamesNeverRawIds()
+    {
+        var culture = System.Globalization.CultureInfo.CurrentCulture;
+        System.Globalization.CultureInfo.CurrentCulture = System.Globalization.CultureInfo.InvariantCulture;
+        try
+        {
+            Assert.Equal("2,410", new TerminalPanel.NamedStock("Oak Logs", 3, 2410).CountText);
+        }
+        finally
+        {
+            System.Globalization.CultureInfo.CurrentCulture = culture;
+        }
+        Assert.DoesNotContain("0x", TerminalPanel.UnknownItem);
+        // a search still finds a row by its id
+        Assert.Equal(new uint[] { 9 }, TerminalPanel.Search(Stock, "0x00000009").Select(row => row.Id));
     }
 
     [Fact]

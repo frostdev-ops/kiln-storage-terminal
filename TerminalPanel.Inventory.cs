@@ -18,6 +18,7 @@ internal sealed partial class TerminalPanel
     private readonly Dictionary<ItemId, string> _bagNames = [];
     private readonly Dictionary<ItemId, int> _bagStackLimits = [];
     private BackpackRow? _selectedBag;
+    private int _bagFilled;
     // The inspector shows the backpack slot picked last rather than the stored item.
     private bool _inspectBag;
     private readonly TerminalInventoryDrag _mouseDrag = new();
@@ -79,8 +80,10 @@ internal sealed partial class TerminalPanel
         _bagScroll.ContentsChanged();
         _bagNames.Clear();
         _bagStackLimits.Clear();
+        _bagFilled = 0;
         foreach (var row in snapshot.Rows)
         {
+            if (!row.Item.IsNone) _bagFilled++;
             if (row.Item.IsNone || _bagNames.ContainsKey(row.Item)) continue;
             _bagNames[row.Item] = ItemName(row.Face);
             // A joined client has no item catalog. Let its host decide capacity.
@@ -375,7 +378,7 @@ internal sealed partial class TerminalPanel
         if (!BagMatchesReading)
             return Environment.TickCount64 - _sentAt >= 8000 ? "Refresh incomplete: refresh again" : "Refreshing…";
         if (!bag.TransfersAvailable) return "Transfers are not available on this host right now";
-        return $"{bag.Rows.Count(s => !s.Item.IsNone):N0} / {bag.Rows.Length:N0} slots";
+        return $"{_bagFilled:N0} / {bag.Rows.Length:N0} slots";
     }
 
     private void DrawStock(UiDraw ui, UiKit k, UiRect area)
@@ -522,7 +525,7 @@ internal sealed partial class TerminalPanel
         float ty = y + (g.CellH - nameH - countH) / 2;
         var name = k.Fit(item.Name, GameTextStyle.UiListName, 22, Math.Max(k.U(20), right - tx));
         k.Text(tx, ty, name, GameTextStyle.UiListName, 22, fill ? UiToken.FocusInk : UiToken.Ink);
-        k.Text(tx, ty + nameH, item.Count.ToString("N0", CultureInfo.CurrentCulture), GameTextStyle.UiControl, 19,
+        k.Text(tx, ty + nameH, item.CountText, GameTextStyle.UiControl, 19,
             fill ? UiToken.FocusSub : UiToken.CaptionGold);
         if (name != item.Name && (rect.Hovered || rect.Focused && k.NavVisible) && _mouseDrag.Dragging is null)
             k.Tip(tx, y1 + k.U(4), item.Name, ui.Cursor.WindowX + ui.Cursor.WindowWidth);
@@ -754,23 +757,26 @@ internal sealed partial class TerminalPanel
             y = k.Divider(bx0, bx1, y, "In your backpack");
             y = k.Pair(bx0, bx1, y, "Count", slot.Count.ToString("N0", CultureInfo.CurrentCulture));
         }
-        y = AmountToggle(ui, k, bx0, bx1, y);
         var stock = _selected;
         bool here = stock is not null && CanWithdrawHere(slot, stock.Id);
+        // the stored item a withdrawal here would take, by name in a pair (cut to fit), so the buttons keep short words
+        if (stock is not null && (empty || here)) y = k.Pair(bx0, bx1, y, "Picked in the ledger", stock.Name);
+        y = AmountToggle(ui, k, bx0, bx1, y);
         if (!empty && here)
         {
-            if (LedgerLook.BodyButton(k, bx0, bx1, y + k.U(6), $"Add {stock!.Name}###ledger.here", UiButtonKind.Secondary, CanMoveItem, out var b))
-                Withdraw(stock, slot);
+            if (LedgerLook.BodyButton(k, bx0, bx1, y + k.U(6), "Withdraw into this slot###ledger.here", UiButtonKind.Secondary, CanMoveItem, out var b))
+                Withdraw(stock!, slot);
+            _ = ui.InfoTip("Add the picked stored item to this stack.");
             y = b + k.U(8);
         }
         LedgerLook.EndBody(k, bx0, bx1, y);
 
         if (empty)
         {
-            var label = stock is null ? "Withdraw here" : $"Withdraw {stock.Name} here";
+            const string label = "Withdraw here###ledger.here.foot";
             var w = Math.Min(LedgerLook.ButtonWidth(k, label, 170), x1 - x0);
             ui.PlaceNextWidget(x1 - w, bottom - bh, x1, bottom);
-            if (ui.ActionButton(label + "###ledger.here.foot", UiButtonKind.Primary, new UiWidgetOptions { Disabled = !CanMoveItem || !here }) && stock is not null)
+            if (ui.ActionButton(label, UiButtonKind.Primary, new UiWidgetOptions { Disabled = !CanMoveItem || !here }) && stock is not null)
                 Withdraw(stock, slot);
             _ = ui.InfoTip(stock is null ? "Pick a stored item first." : "Move the picked stored item into this slot.");
             return;

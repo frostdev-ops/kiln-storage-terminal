@@ -73,20 +73,25 @@ internal sealed partial class TerminalPanel(Func<LedgerRequest, bool> request, F
     internal sealed record NamedStock(string Name, uint Id, long Count, uint Face = 0)
     {
         internal string Key { get; } = $"0x{Id:x8}";
+        /// <summary>The count as the tile shows it, made with the row (off the draw lock) rather than in every frame.</summary>
+        internal string CountText { get; } = Count.ToString("N0", System.Globalization.CultureInfo.CurrentCulture);
         internal ItemId Icon => new(Face == 0 ? Id : Face);
     }
 
-    /// <summary>The name players see: the game's text on a client, else Kiln's name chain (never a debug name).</summary>
+    /// <summary>The name players see: the game's text on a client, else Kiln's name chain (never a debug name or a raw id;
+    /// a search still finds a row by its id).</summary>
     internal static string ItemName(ItemId item)
     {
         try
         {
             if (Items.DisplayName(item) is { Length: > 0 } name) return name;
-            if (Items.Get(item) is { } info) return info.DisplayName;
+            if (Items.Get(item) is { DisplayName.Length: > 0 } info) return info.DisplayName;
         }
         catch (KilnUnavailableException) { }
-        return $"Item {item.Value:x8}";
+        return UnknownItem;
     }
+
+    internal const string UnknownItem = "Unknown item";
 
     public void Start()
     {
@@ -603,7 +608,8 @@ internal sealed partial class TerminalPanel(Func<LedgerRequest, bool> request, F
     internal static UiHint[] HintsFor(PageMode mode, bool pad, bool steps, bool compact = false)
     {
         if (HintSets.TryGetValue((mode, pad, steps, compact), out var hints)) return hints;
-        var back = new UiHint(UiHintAction.Back, steps ? "Back" : "Close");
+        // B steps out of a view first (Back); Esc always closes a Kiln screen, so the keyboard's legend says Close
+        var back = new UiHint(UiHintAction.Back, steps && pad ? "Back" : "Close");
         hints = (mode, pad, compact) switch
         {
             (PageMode.Items, true, false) =>
@@ -632,7 +638,7 @@ internal sealed partial class TerminalPanel(Func<LedgerRequest, bool> request, F
         float w = 0;
         foreach (var hint in hints)
         {
-            var caps = pad ? 1 : Math.Max(1, (hint.Key ?? (hint.Action == UiHintAction.Search ? "Ctrl+F" : "Esc")).Split('+').Length);
+            var caps = pad ? 1 : (hint.Key ?? (hint.Action == UiHintAction.Search ? "Ctrl+F" : "Esc")).AsSpan().Count('+') + 1;
             w += caps * k.U(pad ? 40 : 52) + k.U(8);
             // the hint bar's words are about 1.4 times the control text (measured in the preview at 100 % and 140 % text)
             if (hint.Label.Length > 0) w += k.Measure(hint.Label, GameTextStyle.UiControl, 21).Width * 1.4f + k.U(28);
@@ -662,10 +668,15 @@ internal sealed partial class TerminalPanel(Func<LedgerRequest, bool> request, F
         if (want > 0 && strip.Width - HintsWidth(k, hints, pad) - k.U(40) < want) hints = HintsFor(Mode, pad, BackSteps, compact: true);
         ui.PlaceNextWidget(strip.X, strip.Y, strip.X + strip.Width, strip.Y + strip.Height);
         var clicked = ui.HintBar(hints);
-        if (clicked >= 0 && clicked < hints.Length)
+        if (clicked >= 0 && clicked < hints.Length && HasTopScreen())
         {
-            if (hints[clicked].Action == UiHintAction.Back && HasTopScreen()) Back(ui);
-            else if (hints[clicked].Action == UiHintAction.Search && _tab == ItemsTab) _focusSearch = true;
+            // as the key does: B steps back, Esc closes; on a controller the Y hint is Split, not the search
+            if (hints[clicked].Action == UiHintAction.Back)
+            {
+                if (pad) Back(ui);
+                else ui.CloseScreen();
+            }
+            else if (hints[clicked].Action == UiHintAction.Search && !pad && _tab == ItemsTab) _focusSearch = true;
         }
 
         if (line.Text.Length == 0) return;

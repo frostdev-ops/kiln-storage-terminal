@@ -19,6 +19,10 @@ internal sealed partial class TerminalPanel
     private string _chestFilter = "";
     private bool _focusChestRow = true;
     private bool _focusConfirm;
+    // The ledger's own picture for its rows: looked up once (ModIcons.Of reads the mod's folder), its image asked for each frame.
+    private ModIcon? _ledgerIcon;
+
+    private UiImage? LedgerIcon() => ModIcons.Image(_ledgerIcon ??= ModIcons.Of(LedgerLook.ModId));
 
     private void ResetChests()
     {
@@ -114,7 +118,7 @@ internal sealed partial class TerminalPanel
         if (_canBind) line += " · " + Plural(BindablePages, "Ledger Page", "Ledger Pages");
         return new UiRowContent
         {
-            Title = "Flamebound Ledger", Subtitle = line, Icon = ModIcons.Image(ModIcons.Of(LedgerLook.ModId)), Chevron = true
+            Title = "Flamebound Ledger", Subtitle = line, Icon = LedgerIcon(), Chevron = true
         };
     }
 
@@ -166,7 +170,7 @@ internal sealed partial class TerminalPanel
                     var row = i == 0
                         ? new UiRowContent
                         {
-                            Title = "All chests shown", Subtitle = BindAllLine(), Icon = ModIcons.Image(ModIcons.Of(LedgerLook.ModId)), Chevron = true
+                            Title = "All chests in reach", Subtitle = BindAllLine(), Icon = LedgerIcon(), Chevron = true
                         }
                         : new UiRowContent
                         {
@@ -416,7 +420,7 @@ internal sealed partial class TerminalPanel
         oy += k.Paragraph(ox0, oy, ox1 - ox0, pageLine, GameTextStyle.UiBody, 24, pages > 0 ? UiToken.Sub : UiToken.Warn, lineGap: 1.36f);
         int able = Math.Min(pages, _nearby.Length);
         if (_nearby.Length > 1 && able < _nearby.Length)
-            oy += k.U(12) + k.Paragraph(ox0, oy + k.U(12), ox1 - ox0, "Chests are bound in the order shown while your Ledger Pages last.",
+            oy += k.U(12) + k.Paragraph(ox0, oy + k.U(12), ox1 - ox0, "Chests are bound in the order listed while your Ledger Pages last.",
                 GameTextStyle.UiSecondary, 18, UiToken.Muted);
         LedgerLook.EndBody(k, ox0, ox1, oy + k.U(6));
         if (_nearby.Length > 1)
@@ -426,7 +430,7 @@ internal sealed partial class TerminalPanel
             ui.PlaceNextWidget(a0, bottom - bh, a1, bottom);
             if (ui.ActionButton(label + "###ledger.bindall", UiButtonKind.Primary, new UiWidgetOptions { Disabled = !(idle && _canBind && able > 0) }))
                 Send(LedgerAction.BindAllNearby);
-            _ = ui.InfoTip("Bind the chests shown, one Ledger Page each.");
+            _ = ui.InfoTip("Bind every chest found in reach (a search leaves none out), one Ledger Page each.");
             ui.PlaceNextWidget(b0, bottom - bh, b1, bottom);
         }
         else
