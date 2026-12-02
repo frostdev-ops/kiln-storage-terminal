@@ -47,9 +47,11 @@ host's checks for Rename and for a take from a chest are tested as far as the ki
 visit, its request order and the change window. The screen's rules: the Chests search matches a chest's own name or its
 nickname, a chest's slots are read once per pick after the host's 350 ms reading limit and a 200 ms settle (a reading that
 comes back without them is not repeated, and a chest picked or shown again is read again before its old slots are offered),
-cells sit at their slots with names made once, and the hints for the chest view. A drag's held icon keeps the grab point
-of a press on the icon or a slot, is held a quarter of its side in from its top-left corner after a press on a tile's name,
-and stays on screen.
+cells sit at their slots with names made once, and the hints for the chest view. A drag's held icon is the size of the icon
+it was picked up by (a stored item's 58-unit well, also inside a taller tile at a larger text size, or a backpack slot),
+keeps the grab point of a press on that icon, is held a quarter of its side in from its top-left corner after a press
+anywhere else on the tile (its name, its margins), scales its grab with an icon the screen makes smaller, and stays on
+screen.
 
 `BackpackSlotTests` (0.8.1, the owner's backpack): a slot the game left an old item id in at count 0 (`InventorySlot.IsEmpty`)
 is sent as an empty slot and the whole 56-slot backpack decodes as a joined player's client does (a row with an item and no
@@ -59,6 +61,9 @@ equipped piece and takes a ghost as an empty target, never an equipped one; the 
 chest's view leave ghosts out and mark single pieces; unknown or equipped flags on stock or chest rows are refused. Single
 pieces have no count plate (a stack of one keeps its "1"), the held icon of one has no count, and the backpack and a chest
 keep the game's eight columns.
+
+0.8.1 test builds made before the single-piece and equipped flags changed the channel-9 rows: don't mix them with later
+0.8.1 builds on one host and its players (never published; every 0.8.1 build says channel version 9).
 
 Not verified offline, only in a game: drawing the slot grid, the rename box, a held icon and the eight-column backpack,
 which slots the game marks equipped (eternal spells chosen as ammunition, by the owner's report), a take moving the items (Kiln's checked

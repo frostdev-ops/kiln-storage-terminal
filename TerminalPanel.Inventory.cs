@@ -525,12 +525,12 @@ internal sealed partial class TerminalPanel
         }
         // the d-pad picks as it moves, as Kiln's lists do
         else if (rect.Focused && k.NavVisible && (!chosen || _inspectBag)) SelectStock(item);
-        HandleStockSlot(ui, item, rect);
+        var icon = StockWell(k, x, y, g);
+        HandleStockSlot(ui, item, rect, icon);
         if (!rect.Visible) return;
 
         var fill = k.Tile(x, y, x1, y1, chosen, rect);
-        float pad = k.U(9), well = Math.Min(k.U(58), g.CellH - 2 * pad);
-        float wx = x + pad + k.U(3), wy = y + (g.CellH - well) / 2;
+        float wx = icon.Left, wy = icon.Top, well = icon.Right - icon.Left;
         LedgerLook.Slot(k, wx, wy, wx + well, wy + well, hovered: false);
         LedgerLook.Item(k, item.Icon, wx + well * 0.08f, wy + well * 0.08f, well * 0.84f);
         float tx = wx + well + k.U(14), right = x1 - k.U(14);
@@ -545,7 +545,18 @@ internal sealed partial class TerminalPanel
         if (_mouseDrag.Dragging?.Stock?.Id == item.Id) DimLifted(k, x, y, x1, y1);
     }
 
-    private void HandleStockSlot(UiDraw ui, NamedStock item, UiItem rect)
+    /// <summary>The icon well of a stored item's tile at (x, y): at most 58 units square, centred down the tile's left.</summary>
+    internal static TerminalInventoryDrag.Area StockWell(UiKit k, float x, float y, Grid g) =>
+        StockWell(x, y, g.CellH, k.U(9), k.U(3), k.U(58));
+
+    internal static TerminalInventoryDrag.Area StockWell(float x, float y, float cellH, float pad, float nudge, float most)
+    {
+        float well = Math.Min(most, cellH - 2 * pad);
+        float wx = x + pad + nudge, wy = y + (cellH - well) / 2;
+        return new(wx, wy, wx + well, wy + well);
+    }
+
+    private void HandleStockSlot(UiDraw ui, NamedStock item, UiItem rect, TerminalInventoryDrag.Area icon)
     {
         if (!rect.Visible || !(rect.Focused || rect.Clicked || _mouseDrag.AwaitingModifiedClick) || !CanMoveItem ||
             !HasTopScreen() || _readingNumber is not { } reading) return;
@@ -554,7 +565,7 @@ internal sealed partial class TerminalPanel
             Withdraw(item);
             return;
         }
-        HandleInventoryGesture(ui, rect, new(reading, _wholeStack, item, null));
+        HandleInventoryGesture(ui, rect, new(reading, _wholeStack, item, null), icon);
     }
 
     private void DrawStorageDropZone(UiDraw ui, UiKit k, UiItem contents)

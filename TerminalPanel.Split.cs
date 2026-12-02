@@ -25,7 +25,9 @@ internal sealed partial class TerminalPanel
         internal int Amount = (limit + 1) / 2;
     }
 
-    private void HandleInventoryGesture(UiDraw ui, UiItem rect, TerminalInventoryDrag.Source source)
+    /// <param name="icon">Where the item's icon is drawn when that is not the whole of <paramref name="rect"/> (a stored item's
+    /// tile): a press there holds the icon where it was pressed, any other a quarter in from its corner.</param>
+    private void HandleInventoryGesture(UiDraw ui, UiItem rect, TerminalInventoryDrag.Source source, TerminalInventoryDrag.Area? icon = null)
     {
         var area = TerminalInventoryDrag.Area.Of(rect);
         if (_mouseDrag.AwaitingModifiedClick)
@@ -50,7 +52,7 @@ internal sealed partial class TerminalPanel
         var mods = ui.HeldMods;
         var modifier = (mods & KeyMods.Ctrl) != 0 ? TerminalInventoryDrag.Modifier.Ctrl
             : (mods & KeyMods.Shift) != 0 ? TerminalInventoryDrag.Modifier.Shift : TerminalInventoryDrag.Modifier.None;
-        _mouseDrag.Begin(source, area, modifier);
+        _mouseDrag.Begin(source, area, modifier, icon);
     }
 
     private void QuickMove(TerminalInventoryDrag.Source source)

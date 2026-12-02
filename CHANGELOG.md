@@ -8,7 +8,7 @@
 - Show the backpack as the game does. A slot the game left an old item id in after the stack moved out (gear you put on, a stack used up) is empty again: the ledger showed it as that item with a count of 0. On a dedicated server, or when joining another player's world, such a slot also kept the whole backpack from arriving since 0.5.0, so transfers stayed off; that is fixed.
 - Keep every backpack slot in its place, eight to a row as the game's inventory screen shows them. An equipped item that stays in a backpack slot, such as a spell chosen as ammunition, now shows there, dimmed and with a tooltip; the ledger leaves it in place instead of hiding the slot.
 - Draw no count on single pieces (gear, tools, cans), as the game does, in the backpack, a chest's slots and the held icon. Stacks keep their count, a stack of one too.
-- Keep a dragged item's icon under the cursor. A drag that starts on a tile's name now holds the icon a quarter of its size in from its top-left corner, instead of leaving it where the tile's icon was; a drag that starts on the icon or a backpack slot keeps its grab point.
+- Keep a dragged item's icon under the cursor, at the size of the icon you picked it up by. A drag that starts on a tile's name, or anywhere else on the tile off its icon, now holds the icon a quarter of its size in from its top-left corner, instead of leaving it where the tile's icon was; a drag that starts on the icon or a backpack slot keeps its grab point, also on the taller tiles of larger text sizes.
 - Change the ledger's network messages (channel version 9; item rows also say whether they are a single piece or equipped): the host and every player need 0.8.1. Bindings saved by earlier versions load unchanged, without nicknames.
 
 ## 0.8.0

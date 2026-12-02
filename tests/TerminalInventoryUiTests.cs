@@ -298,37 +298,72 @@ public sealed class TerminalInventoryUiTests
         Assert.True(drag.TryDrop(new(110, 198, 150, 220)));
     }
 
+    // A stored item's tile as the page draws it at one unit a pixel: 270 by 120 (larger text makes it taller), its icon in a
+    // 58 well 9 + 3 in from the left, centred down: (112, 71) to (170, 129).
+    private static readonly TerminalInventoryDrag.Area TallTile = new(100, 40, 370, 160);
+    private static TerminalInventoryDrag.Area TallWell => TerminalPanel.StockWell(100, 40, 120, 9, 3, 58);
+
+    [Fact]
+    public void AStoredItemsIconWellIsAtMost58AndCentredDownTheTilesLeft()
+    {
+        Assert.Equal(new TerminalInventoryDrag.Area(112, 71, 170, 129), TallWell);
+        // a short tile: the well shrinks to fit its padding
+        Assert.Equal(new TerminalInventoryDrag.Area(112, 49, 154, 91), TerminalPanel.StockWell(100, 40, 60, 9, 3, 58));
+    }
+
     [Fact]
     public void IconGrabbedByATilesNameIsHeldNearItsCornerAndStaysOnScreen()
     {
         var drag = new TerminalInventoryDrag();
         TerminalInventoryDrag.Area viewport = new(8, 8, 900, 500);
-        // a stored item's tile, 270 by 80: the held icon is the 80 square at its left
-        TerminalInventoryDrag.Area tile = new(100, 40, 370, 120);
-        drag.Update(new(260, 70), true, 9, 4);
-        drag.Begin(new(9, false, new TerminalPanel.NamedStock("Amber", 7, 200), null), tile);
+        // the review's case: a press on the name of a tall tile, inside the tile's height from its left but not on its icon
+        drag.Update(new(200, 95), true, 9, 4);
+        drag.Begin(new(9, false, new TerminalPanel.NamedStock("Amber", 7, 200), null), TallTile, icon: TallWell);
         drag.Update(new(400, 300), true, 9, 4);
-        // the cursor a quarter of the icon in from its top-left corner, not 160 px right of where the icon was
+        // the 58 icon, the cursor a quarter of it in from its top-left corner (not 100, 55 into a 120 square)
         var held = drag.PreviewBounds(viewport)!.Value;
-        Assert.Equal(new TerminalInventoryDrag.Area(380, 280, 460, 360), held);
+        Assert.Equal(new TerminalInventoryDrag.Area(385.5f, 285.5f, 443.5f, 343.5f), held);
         Assert.True(held.Contains(new(400, 300)));
         // kept on screen at the edges
         drag.Update(new(899, 499), true, 9, 4);
-        Assert.Equal(new TerminalInventoryDrag.Area(820, 420, 900, 500), drag.PreviewBounds(viewport));
+        Assert.Equal(new TerminalInventoryDrag.Area(842, 442, 900, 500), drag.PreviewBounds(viewport));
         drag.Update(new(0, 0), true, 9, 4);
-        Assert.Equal(new TerminalInventoryDrag.Area(8, 8, 88, 88), drag.PreviewBounds(viewport));
+        Assert.Equal(new TerminalInventoryDrag.Area(8, 8, 66, 66), drag.PreviewBounds(viewport));
+    }
+
+    [Fact]
+    public void IconGrabbedOnATallTilesWellIsHeldWhereItWasPressed()
+    {
+        var drag = new TerminalInventoryDrag();
+        TerminalInventoryDrag.Area viewport = new(8, 8, 900, 500);
+        drag.Update(new(141, 100), true, 9, 4);
+        drag.Begin(new(9, false, new TerminalPanel.NamedStock("Amber", 7, 200), null), TallTile, icon: TallWell);
+        drag.Update(new(400, 300), true, 9, 4);
+        Assert.Equal(new TerminalInventoryDrag.Area(371, 271, 429, 329), drag.PreviewBounds(viewport));
+    }
+
+    [Fact]
+    public void AnIconGrabScalesWithAHeldIconTheScreenMakesSmaller()
+    {
+        var drag = new TerminalInventoryDrag();
+        // pressed at the well's middle; the screen is only 40 high, so the held icon is 40, still held at its middle
+        drag.Update(new(141, 100), true, 9, 4);
+        drag.Begin(new(9, false, new TerminalPanel.NamedStock("Amber", 7, 200), null), TallTile, icon: TallWell);
+        drag.Update(new(50, 20), true, 9, 4);
+        Assert.Equal(new TerminalInventoryDrag.Area(30, 0, 70, 40), drag.PreviewBounds(new(0, 0, 200, 40)));
     }
 
     [Theory]
-    [InlineData(130, 100, 30, 60)]   // on a tile's icon: where it was pressed
-    [InlineData(100, 40, 0, 0)]      // the icon's corner
-    [InlineData(179, 119, 79, 79)]   // the icon's last pixel
-    [InlineData(180, 70, 20, 20)]    // just right of the icon: a quarter in
-    [InlineData(360, 110, 20, 20)]   // the tile's far end
+    [InlineData(141, 100, 29, 29)]       // on the icon: where it was pressed
+    [InlineData(112, 71, 0, 0)]          // the icon's corner
+    [InlineData(169, 128, 57, 57)]       // the icon's last pixel
+    [InlineData(200, 95, 14.5f, 14.5f)]  // the review's case: the name, within the tile's height from its left: a quarter in
+    [InlineData(105, 45, 14.5f, 14.5f)]  // the tile's margin above and left of the well: a quarter in
+    [InlineData(140, 140, 14.5f, 14.5f)] // below the well
+    [InlineData(360, 150, 14.5f, 14.5f)] // the tile's far end
     public void TheHeldIconKeepsAGrabOnItAndHoldsAnyOtherNearItsCorner(float x, float y, float dx, float dy)
     {
-        TerminalInventoryDrag.Area tile = new(100, 40, 370, 120);
-        Assert.Equal(new System.Numerics.Vector2(dx, dy), TerminalInventoryDrag.GrabOffset(new(x, y), tile));
+        Assert.Equal(new System.Numerics.Vector2(dx, dy), TerminalInventoryDrag.GrabOffset(new(x, y), TallWell));
         // a slot is all icon: every press keeps its place
         TerminalInventoryDrag.Area slot = new(100, 40, 156, 96);
         Assert.Equal(new System.Numerics.Vector2(48, 3), TerminalInventoryDrag.GrabOffset(new(148, 43), slot));

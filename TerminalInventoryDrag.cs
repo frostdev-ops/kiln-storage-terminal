@@ -50,8 +50,8 @@ internal sealed class TerminalInventoryDrag
 
     private Source? _source;
     private Vector2 _press;
-    private Area _slot;
-    private Vector2 _grab;
+    private Area _icon;
+    private Vector2 _grab;  // where the cursor holds the icon, as a share of its side (0..1)
     private uint? _currentReading;
     private bool _held;
     private Modifier _modifier;
@@ -82,12 +82,15 @@ internal sealed class TerminalInventoryDrag
         else Cancel();
     }
 
-    internal void Begin(Source source, Area slot, Modifier modifier = Modifier.None)
+    /// <summary>A press on <paramref name="slot"/> (what was hit: a backpack slot, a stored item's whole tile) whose item is
+    /// drawn in <paramref name="icon"/> (a tile's icon well; a slot is all icon, the default).</summary>
+    internal void Begin(Source source, Area slot, Modifier modifier = Modifier.None, Area? icon = null)
     {
         if (!_held || _source is not null || source.Reading != _currentReading || Pointer is not { } at) return;
         _press = at;
-        _slot = slot;
-        _grab = GrabOffset(at, slot);
+        _icon = icon ?? slot;
+        float side = Side(_icon);
+        _grab = side > 0 ? GrabOffset(at, _icon) / side : new Vector2(GrabInset);
         _modifier = modifier;
         _source = source with
         {
@@ -96,24 +99,29 @@ internal sealed class TerminalInventoryDrag
         };
     }
 
-    /// <summary>Where in the held icon (a square of the source's height at its left: a slot, or a tile's icon) the cursor holds
-    /// it: where the press landed when that was on the icon, else <see cref="GrabInset"/> of its side in from its top-left
-    /// corner (a press on a tile's name), so the icon is always under the cursor.</summary>
-    internal static Vector2 GrabOffset(Vector2 press, Area slot)
+    /// <summary>The side of the square an icon is drawn in, from its top-left corner.</summary>
+    internal static float Side(Area icon) => Math.Min(icon.Right - icon.Left, icon.Bottom - icon.Top);
+
+    /// <summary>Where in the icon (the square it is drawn in, not the tile around it) the cursor holds it: where the press
+    /// landed when that was on the icon, else <see cref="GrabInset"/> of its side in from its top-left corner (a press on a
+    /// tile's name or its margin), so the icon is always under the cursor.</summary>
+    internal static Vector2 GrabOffset(Vector2 press, Area icon)
     {
-        float side = Math.Min(slot.Right - slot.Left, slot.Bottom - slot.Top);
-        var offset = press - new Vector2(slot.Left, slot.Top);
+        float side = Side(icon);
+        var offset = press - new Vector2(icon.Left, icon.Top);
         return offset.X >= 0 && offset.X < side && offset.Y >= 0 && offset.Y < side ? offset : new Vector2(side * GrabInset);
     }
 
+    /// <summary>The held icon: the grabbed icon's size (smaller only when the screen is), held at the same share of its side
+    /// as it was grabbed, kept on screen.</summary>
     internal Area? PreviewBounds(Area viewport)
     {
         if (!_dragging || _released || Pointer is not { } at) return null;
-        float side = Math.Min(Math.Min(_slot.Right - _slot.Left, _slot.Bottom - _slot.Top),
-            Math.Min(viewport.Right - viewport.Left, viewport.Bottom - viewport.Top));
+        float side = Math.Min(Side(_icon), Math.Min(viewport.Right - viewport.Left, viewport.Bottom - viewport.Top));
         if (side <= 0) return null;
-        float left = Math.Clamp(at.X - _grab.X, viewport.Left, viewport.Right - side);
-        float top = Math.Clamp(at.Y - _grab.Y, viewport.Top, viewport.Bottom - side);
+        var grab = _grab * side;
+        float left = Math.Clamp(at.X - grab.X, viewport.Left, viewport.Right - side);
+        float top = Math.Clamp(at.Y - grab.Y, viewport.Top, viewport.Bottom - side);
         return new(left, top, left + side, top + side);
     }
 
