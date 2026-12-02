@@ -12,9 +12,11 @@
     <IsPackable>false</IsPackable>
     <IsTestProject>true</IsTestProject>
     <InvariantGlobalization Condition="'$(InvariantGlobalization)' == ''">true</InvariantGlobalization>
+    <!-- the screen tests use Kiln's experimental game-look types (KILNX033), as the mod does -->
+    <NoWarn>$(NoWarn);KILNX033</NoWarn>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="Kiln.TestKit" Version="0.2.0-dev.31.35" />
+    <PackageReference Include="Kiln.TestKit" Version="0.2.0-dev.32.9" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
     <PackageReference Include="xunit.v3" Version="3.1.0" />
     <PackageReference Include="xunit.runner.visualstudio" Version="3.1.4" />

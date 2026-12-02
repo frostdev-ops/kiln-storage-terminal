@@ -2,26 +2,22 @@ using Kiln;
 
 namespace KilnStorageTerminal;
 
+// The ledger's screen (0.8.0): Kiln's game look and its UI kit (UiKit, mod API 0.2.36). A framed Ui.Screen holds the list
+// "book" beside the framed inspector, as Kiln's own pages: the book's Items tab is the stock of the bound chests over the
+// backpack (drag and drop between them through Kiln's checked moves), its Chests tab the ledger's network (bound chests,
+// relays, Ledger Pages, the range guides); the inspector shows what is picked; the window's foot has the ledger's last
+// message and the hint bar. The state and the host's protocol are as in 0.7.
 internal sealed partial class TerminalPanel(Func<LedgerRequest, bool> request, Func<LedgerRangeRequest, bool> requestRange,
     Func<LedgerItemRequest, bool> transfer, Func<bool> particlesVisible, Action toggleParticles) : IDisposable
 {
-    private static readonly Color Gold = new(233, 211, 162);
-    private static readonly Color Brass = new(153, 125, 79);
-    private static readonly Color Slate = new(27, 34, 41, 253);
-    private static readonly Color Slot = new(57, 64, 74, 246);
-    private static readonly Color Chosen = new(101, 83, 54, 255);
-    private static readonly Color Pale = new(226, 223, 212);
-    private static readonly Color Warning = new(248, 189, 150);
-    private static readonly Color Ember = new(122, 58, 38, 255);
-    private static readonly Color EmberHover = new(156, 74, 46, 255);
-    private static readonly Color CountBackground = new(13, 16, 21, 230);
+    private const int ItemsTab = 0, ChestsTab = 1;
+    private static readonly IReadOnlyList<string> Tabs = ["Items", "Chests"];
     private readonly object _gate = new();
+    private readonly UiKit _kit = new();
     private UiScreen? _screen;
     private KeyListener? _cancelKey;
     private static readonly uint CancelFace = KeyChord.Parse("Pad:B").VirtualKey;
     private int _faceBackPressed;
-    private UiTheme? _theme;
-    private UiImage? _seal;
     private EntityId _ledger;
     private uint _world;
     private uint _number;
@@ -45,14 +41,17 @@ internal sealed partial class TerminalPanel(Func<LedgerRequest, bool> request, F
     private string _message = "";
     private bool _warn;
     private string _filter = "";
+    private int _sort;
     private NamedStock[] _items = [];
     private NamedStock[] _filtered = [];
+    private long _total;
     private BindingRow[] _bindings = [];
     private NearbyRow[] _nearby = [];
     private bool _showNearby;
+    private int _tab;
+    private bool _focusSearch;
     private readonly TerminalGridScroll _stockScroll = new();
     private readonly TerminalGridScroll _bagScroll = new();
-    private bool _scrollChestsToTop;
     private NamedStock? _selected;
     private (Guid Chest, LedgerAction Action)? _confirm;
     private long _confirmAt;
@@ -62,6 +61,12 @@ internal sealed partial class TerminalPanel(Func<LedgerRequest, bool> request, F
     // Unbind all asks for a second press within this window; a press in its first moments does not count.
     internal const long UnbindAllWindowMs = 6000;
     internal const long UnbindAllArmMs = 450;
+
+    /// <summary>Whether the screens still draw for the world they were opened in: the client's world session and
+    /// <see cref="Client.InGame"/> unless a test or an offline render of the screens gives its own.</summary>
+    internal Func<bool>? WorldCheck { get; set; }
+
+    private bool LiveWorld() => WorldCheck?.Invoke() ?? (_world == Client.ClientWorldSession && Client.InGame);
 
     /// <summary>A stock row: <see cref="Id"/> is the item moves use, <see cref="Face"/> (0: the item itself) the item the
     /// game shows for it, whose name and icon the ledger shows.</summary>
@@ -117,34 +122,11 @@ internal sealed partial class TerminalPanel(Func<LedgerRequest, bool> request, F
 
     private void CreateScreen()
     {
-        var look = new UiThemeSpec
-        {
-            Base = UiStyle.Game,
-            Roles = new()
-            {
-                [UiThemeRole.Text] = Pale,
-                [UiThemeRole.TextMuted] = new(166, 169, 170),
-                [UiThemeRole.WindowBackground] = new(10, 14, 19, 206),
-                [UiThemeRole.PanelBackground] = Slate,
-                [UiThemeRole.FrameBackground] = new(43, 51, 62),
-                [UiThemeRole.Border] = Brass,
-                [UiThemeRole.Accent] = Gold,
-                [UiThemeRole.Button] = new(60, 69, 84),
-                [UiThemeRole.Header] = new(76, 81, 90),
-                [UiThemeRole.Warning] = Warning
-            }
-        };
-        _theme = Ui.Themes.Define("flamebound-ledger", look);
-        _splitTheme = Ui.Themes.Define("flamebound-ledger-split", look with { Background = .62f });
-        _seal = Ui.LoadImage("assets/icons/flamebound-ledger.png");
-        _screen = Ui.Screen("Flamebound Ledger", Draw, new()
-        {
-            FullScreen = true, DimBackground = false, Style = UiStyle.Game, Theme = _theme
-        });
-        _splitScreen = Ui.Screen("Split stack", DrawSplit, new()
-        {
-            FullScreen = true, DimBackground = false, Style = UiStyle.Game, Theme = _splitTheme
-        });
+        // Kiln's game look (mod API 0.2.35+, the player's style, no theme of our own): the game's ornamented frame, the title
+        // row with its close button, the world dimmed and blurred behind, the player's UI scale. Sized for 1080p; Kiln keeps it
+        // inside the display at every Kiln size.
+        _screen = Ui.Screen("Flamebound Ledger", Draw, new UiScreenOptions { Width = 1560, Height = 860 });
+        _splitScreen = Ui.Screen("Split stack", DrawSplit, new UiScreenOptions { Width = 760, Height = 470 });
         // UiKey exposes the View/Back button. The right face button normally generates a
         // separate synthetic Escape, so consume its press only when this ledger has input.
         _cancelKey = KeyInput.Listen(HandleCancelFace, KeyListenFlags.Pad);
@@ -163,6 +145,10 @@ internal sealed partial class TerminalPanel(Func<LedgerRequest, bool> request, F
         Interlocked.Exchange(ref _faceBackPressed, 1);
         return true;
     }
+
+    /// <summary>Back steps out of the innermost view first: a question, the letter search, the chests in reach; then the
+    /// ledger closes.</summary>
+    private bool BackSteps => _confirm is not null || _searchKeys || _showNearby;
 
     private void Back(UiDraw ui)
     {
@@ -204,15 +190,19 @@ internal sealed partial class TerminalPanel(Func<LedgerRequest, bool> request, F
         _relays = 0;
         _pages = default;
         _selected = null;
-        _message = _filter = "";
+        _message = _filter = _chestFilter = "";
         _warn = false;
         _items = _filtered = [];
+        _total = 0;
+        _tab = ItemsTab;
         ResetInventory();
+        ResetChests();
+        // the stock's first tile takes the keyboard and controller focus when the first reading shows, as Kiln's lists do
+        _jumpTo = "stock";
         _bindings = [];
         _nearby = [];
         _stockScroll.ResetTop();
         _bagScroll.ResetTop();
-        _scrollChestsToTop = true;
     }
 
     private void Send(LedgerAction action, EntityId chest = default, Guid binding = default)
@@ -281,9 +271,10 @@ internal sealed partial class TerminalPanel(Func<LedgerRequest, bool> request, F
 
     private void CloseNearby()
     {
-        if (_showNearby) _scrollChestsToTop = true;
+        if (_showNearby) _focusChestRow = true;
         _showNearby = false;
         _nearby = [];
+        _chosenNearby = default;
     }
 
     public void Receive(StockSnapshot snapshot)
@@ -313,8 +304,11 @@ internal sealed partial class TerminalPanel(Func<LedgerRequest, bool> request, F
             {
                 _showNearby = true;
                 _nearby = snapshot.Candidates;
+                _chosenNearby = default;
                 _relays = snapshot.Relays;
-                _scrollChestsToTop = true;
+                _tab = ChestsTab;
+                _focusChestRow = true;
+                _chestRows.ScrollToTop();
                 return;
             }
 
@@ -359,7 +353,8 @@ internal sealed partial class TerminalPanel(Func<LedgerRequest, bool> request, F
             _relays = snapshot.Relays;
             _bindings = snapshot.Bindings;
             _items = named;
-            _filtered = Search(_items, _filter);
+            _total = named.Sum(row => row.Count);
+            _filtered = View(_items, _filter, _sort);
             _stockScroll.ContentsChanged();
             if (_selected is { Id: var selected }) _selected = Array.Find(_filtered, row => row.Id == selected);
             if (_searchKeys) BuildLetters();
@@ -469,11 +464,13 @@ internal sealed partial class TerminalPanel(Func<LedgerRequest, bool> request, F
             row.Key.Contains(term, StringComparison.OrdinalIgnoreCase)).ToArray();
     }
 
+    // ---- the screen ----
+
     private void Draw(UiDraw ui)
     {
         lock (_gate)
         {
-            if (_disposed || _world != Client.ClientWorldSession || !Client.InGame)
+            if (_disposed || !LiveWorld())
             {
                 ui.CloseScreen();
                 return;
@@ -484,111 +481,208 @@ internal sealed partial class TerminalPanel(Func<LedgerRequest, bool> request, F
                 Back(ui);
                 return;
             }
-            if (!ui.HasLayout)
+            if (!ui.HasLayout || !UiWidgets.Available)
             {
-                ui.TextWrapped("The ledger needs Kiln’s fullscreen layout support.");
+                // a hand-mixed install whose kiln-ui.dll is older than its Kiln.Ui: the kit draws nothing there
+                ui.TextWrapped("The ledger needs Kiln’s game-look widgets (kiln-ui 0.2.0-dev.32.9 or newer). Reinstall Kiln.");
                 if (ui.Button("Close")) ui.CloseScreen();
                 return;
             }
 
-            float scale = Math.Min(ui.Scale, Math.Min(ui.Width / 550, ui.Height / 550));
+            var k = _kit.Begin(ui);
+            var origin = ui.Cursor;
             var reading = CanMoveItem && HasTopScreen() ? _readingNumber : null;
-            _mouseDrag.Update(ui.Pointer, ui.ButtonHeld(), reading, Math.Max(3, 4 * scale));
-            float width = Math.Min(1180 * scale, ui.Width * .94f);
-            float height = Math.Min(770 * scale, ui.Height * .91f);
-            var screen = ui.Cursor;
-            ui.SetCursor((ui.Width - width) / 2, (ui.Height - height) / 2);
-            using var bodyFont = ui.FontSize(16 * scale / ui.Scale);
-            using var bg = ui.PushColor(UiColorSlot.ChildBg, Slate);
-            using var padding = ui.PushVar(UiStyleVar.WindowPadding, 16 * scale, 13 * scale);
-            using var spacing = ui.PushVar(UiStyleVar.ItemSpacing, 9 * scale, 7 * scale);
-            using var border = ui.PushVar(UiStyleVar.ChildBorderSize, Math.Max(1, scale));
-            if (ui.BeginChild("ledger-frame", width, height, UiChildFlags.Border | UiChildFlags.NavFlattened,
-                    UiWindowFlags.NoScrollbar | UiWindowFlags.NoScrollWithMouse))
-                DrawFrame(ui, scale);
-            ui.EndChild();
-            DrawMouseDragPreview(ui, screen, scale);
+            _mouseDrag.Update(ui.Pointer, ui.ButtonHeld(), reading, Math.Max(3, k.U(4)));
+            DrawPage(ui, k);
+            DrawMouseDragPreview(ui, k, origin);
             _mouseDrag.FinishFrame();
         }
     }
 
-    private void DrawFrame(UiDraw ui, float scale)
+    // The work area: the book on the left, the inspector on the right (Kiln's split), the window's foot under them.
+    private void DrawPage(UiDraw ui, UiKit k)
     {
-        var header = ui.Cursor;
-        var titleX = header.X;
-        if (_seal is { } seal)
-        {
-            ui.ImageTrimmed(seal, 44 * scale, 44 * scale);
-            titleX += 55 * scale;
-        }
-        ui.SetCursor(titleX, header.Y + 7 * scale);
-        using (ui.Font(UiFont.GameBold))
-        using (ui.FontSize(25 * scale / ui.Scale))
-            ui.Text(Gold, "FLAMEBOUND LEDGER");
-        ui.SetCursor(header.X + header.AvailWidth - 70 * scale, header.Y + 5 * scale);
-        if (ui.Button("Close", 70 * scale) && HasTopScreen())
-        {
-            ui.CloseScreen();
-            return;
-        }
-        ui.SetCursor(header.X, header.Y + 48 * scale);
-        ui.Separator();
+        var area = k.ContentArea;
+        var stripH = k.U(k.Tokens.Metric(UiMetric.FooterHeight) * 0.7f);
+        var body = new UiRect(area.X, area.Y, area.Width, Math.Max(0, area.Height - stripH - k.U(10)));
+        var (book, info) = k.Split(body);
+        DrawBook(ui, k, book);
+        DrawInspector(ui, k, info);
+        DrawFoot(ui, k, new UiRect(area.X, area.Y + area.Height - stripH, area.Width, stripH));
+    }
 
-        if (ActionButton(ui, _ready ? "Refresh" : "Read ledger", _pending is null)) Send(LedgerAction.Read);
-        ui.SameLine();
-        DrawRangeButton(ui);
-        ui.SameLine();
-        if (ui.Button(particlesVisible() ? "Hide particles###particles" : "Show particles###particles") && HasTopScreen())
-            toggleParticles();
-        var status = _pending is { } pending ? PendingText(pending) : _message;
-        bool warning = _pending is null && _warn;
-        if (_stale && _pending is null)
+    private void DrawBook(UiDraw ui, UiKit k, UiRect book)
+    {
+        k.At(book.X, book.Y);
+        if (!ui.BeginGamePanel("##ledger.book", UiPanelStyle.Book, book.Width / k.Scale, book.Height / k.Scale)) return;
+        try
         {
-            status = status.Length == 0 ? "Last available reading." : $"Last reading. {status}";
-            warning = true;
-        }
-        // Leave feedback the same space before, during and after a request.
-        if (ui.BeginChild("ledger-feedback", 0, 2 * ui.Cursor.FontSize + 3 * scale, UiChildFlags.None,
-                UiWindowFlags.NoBackground | UiWindowFlags.NoScrollbar | UiWindowFlags.NoScrollWithMouse))
-        {
-            if (status.Length > 0)
+            var (search, list, foot) = k.BookLayout(book);
+            if (!_ready)
             {
-                using var tone = ui.PushColor(UiColorSlot.Text, warning ? Warning : Gold);
-                ui.TextWrapped(status);
+                DrawUnread(ui, k, book, list, foot);
+                return;
             }
+            // the tabs under the search line, as on Kiln's Mods page (47 units; the list starts 57 lower)
+            ui.PlaceNextWidget(search.X, list.Y, search.X + search.Width, list.Y + k.U(47));
+            var tab = _tab;
+            if (ui.TabStrip("##ledger.tabs", Tabs, ref _tab) && tab != _tab) TabChanged();
+            list = list with { Y = list.Y + k.U(57), Height = Math.Max(0, list.Height - k.U(57)) };
+            if (_tab == ItemsTab) DrawItemsBook(ui, k, book, search, list, foot);
+            else DrawChestsBook(ui, k, book, search, list, foot);
         }
-        ui.EndChild();
-        if (!_ready) return;
+        finally
+        {
+            ui.EndGamePanel();
+        }
+    }
 
-        var width = ui.Cursor.AvailWidth;
-        using var padding = ui.PushVar(UiStyleVar.WindowPadding, 12 * scale, 10 * scale);
-        var noScroll = UiWindowFlags.NoScrollbar | UiWindowFlags.NoScrollWithMouse;
-        if (width < 630 * scale)
+    private void TabChanged()
+    {
+        _mouseDrag.Cancel();
+        _confirm = null;
+        if (_tab == ChestsTab)
         {
-            if (!ui.BeginTabBar("ledger-compact")) return;
-            if (ui.BeginTab("Contents"))
-            {
-                DrawInventoryWorkspace(ui, scale);
-                ui.EndTab();
-            }
-            if (ui.BeginTab("Chests"))
-            {
-                _mouseDrag.Cancel();
-                DrawChests(ui, scale);
-                ui.EndTab();
-            }
-            ui.EndTabBar();
-            return;
+            _searchKeys = _focusSearchKeys = false;
+            _focusChestRow = true;
+        }
+        else _jumpTo = "stock";
+    }
+
+    // Before the first reading: what the Flame is doing, and the way to read it again.
+    private void DrawUnread(UiDraw ui, UiKit k, UiRect book, UiRect list, UiRect foot)
+    {
+        k.BookHead(book, "Stored items");
+        var pending = _pending is not null;
+        if (k.EmptyState(list, pending ? "Reading the Flame…" : "The ledger has not been read.",
+                pending ? "The bound chests answer in a moment." : "Read it to list what its bound chests hold.",
+                pending ? null : "Read ledger##ledger.read.empty"))
+            Send(LedgerAction.Read);
+        var mid = k.BookFoot(foot, null);
+        if (LedgerLook.FootButton(k, foot.X + foot.Width, mid, "Read ledger###ledger.refresh", !pending, out _)) Send(LedgerAction.Read);
+    }
+
+    /// <summary>The foot's Refresh (Read ledger before the first reading) at the right end; answers its left edge.</summary>
+    private float RefreshButton(UiKit k, UiRect foot, float mid)
+    {
+        if (LedgerLook.FootButton(k, foot.X + foot.Width, mid, _ready ? "Refresh###ledger.refresh" : "Read ledger###ledger.refresh",
+                _pending is null, out var left))
+            Send(LedgerAction.Read);
+        _ = k.Draw.InfoTip("Read the bound chests and your backpack again.");
+        return left;
+    }
+
+    private void DrawInspector(UiDraw ui, UiKit k, UiRect info)
+    {
+        k.At(info.X, info.Y);
+        if (!ui.BeginGamePanel("##ledger.info", UiPanelStyle.Framed, info.Width / k.Scale, info.Height / k.Scale)) return;
+        try
+        {
+            if (!_ready || _tab == ItemsTab) ItemsInspector(ui, k, info);
+            else if (_showNearby) NearbyInspector(ui, k, info);
+            else ChestsInspector(ui, k, info);
+        }
+        finally
+        {
+            ui.EndGamePanel();
+        }
+    }
+
+    // ---- the window's foot: the ledger's message on the left, the hint bar on the right ----
+
+    internal enum PageMode { Reading, Items, Letters, Chests, Nearby }
+
+    private PageMode Mode => !_ready ? PageMode.Reading : _tab == ItemsTab ? (_searchKeys ? PageMode.Letters : PageMode.Items)
+        : _showNearby ? PageMode.Nearby : PageMode.Chests;
+
+    private static readonly Dictionary<(PageMode, bool, bool, bool), UiHint[]> HintSets = [];
+
+    /// <summary>The hints of a view for the device the player uses (made once each: the hint bar wants the same list every
+    /// frame). <paramref name="steps"/>: Back steps out of a view rather than closing the ledger. <paramref name="compact"/>:
+    /// the few that leave room for the ledger's message in a narrow window (the gestures are in the inspector too).</summary>
+    internal static UiHint[] HintsFor(PageMode mode, bool pad, bool steps, bool compact = false)
+    {
+        if (HintSets.TryGetValue((mode, pad, steps, compact), out var hints)) return hints;
+        var back = new UiHint(UiHintAction.Back, steps ? "Back" : "Close");
+        hints = (mode, pad, compact) switch
+        {
+            (PageMode.Items, true, false) =>
+            [
+                new(UiHintAction.Previous, ""), new(UiHintAction.Next, "Storage / backpack"), new(UiHintAction.Alt, "Move"),
+                new(UiHintAction.Search, "Split"), new(UiHintAction.Confirm, "Pick"), back
+            ],
+            (PageMode.Items, true, true) => [new(UiHintAction.Alt, "Move"), new(UiHintAction.Search, "Split"), back],
+            (PageMode.Items, false, false) =>
+            [
+                new(UiHintAction.Alt, "Whole stack", "Shift"), new(UiHintAction.Alt, "Choose amount", "Ctrl"),
+                new(UiHintAction.Search, "Search"), back
+            ],
+            (PageMode.Items, false, true) => [new(UiHintAction.Search, "Search"), back],
+            (PageMode.Letters, _, _) => [new(UiHintAction.Confirm, "Add letter"), back],
+            _ => [new(UiHintAction.Confirm, "Choose"), back]
+        };
+        HintSets[(mode, pad, steps, compact)] = hints;
+        return hints;
+    }
+
+    /// <summary>About how wide the hint bar draws <paramref name="hints"/> (a little more than it does: key caps and glyphs
+    /// are taken at their widest), so the message beside it never runs into it.</summary>
+    private static float HintsWidth(UiKit k, UiHint[] hints, bool pad)
+    {
+        float w = 0;
+        foreach (var hint in hints)
+        {
+            var caps = pad ? 1 : Math.Max(1, (hint.Key ?? (hint.Action == UiHintAction.Search ? "Ctrl+F" : "Esc")).Split('+').Length);
+            w += caps * k.U(pad ? 40 : 52) + k.U(8);
+            // the hint bar's words are about 1.4 times the control text (measured in the preview at 100 % and 140 % text)
+            if (hint.Label.Length > 0) w += k.Measure(hint.Label, GameTextStyle.UiControl, 21).Width * 1.4f + k.U(28);
+        }
+        return w;
+    }
+
+    /// <summary>The foot's message: its text, and a badge with words for a request on its way, a warning or an old reading
+    /// (none for a plain message).</summary>
+    internal readonly record struct StatusLine(string Text, string? Badge, UiTone Tone);
+
+    internal static StatusLine Status(string message, bool warning, bool stale, string? pending)
+    {
+        if (pending is not null) return new(pending, "Working", UiTone.Info);
+        if (stale) return new(message.Length == 0 ? "Last available reading. Refresh to read the chests again." : message, "Last reading", UiTone.Warn);
+        if (message.Length == 0) return new("", null, UiTone.Neutral);
+        return warning ? new(message, "Warning", UiTone.Warn) : new(message, null, UiTone.Neutral);
+    }
+
+    private void DrawFoot(UiDraw ui, UiKit k, UiRect strip)
+    {
+        var line = Status(_message, _warn, _stale && _pending is null, _pending is { } pending ? PendingText(pending) : null);
+        var pad = UiWidgets.Input.Device == UiInputDevice.Gamepad;
+        var hints = HintsFor(Mode, pad, BackSteps);
+        float want = line.Text.Length == 0 ? 0 : Math.Min(k.Measure(line.Text, GameTextStyle.UiControl, 21).Width, k.U(560))
+            + (line.Badge is { } b0 ? LedgerLook.BadgeWidth(k, b0) + k.U(12) : 0);
+        if (want > 0 && strip.Width - HintsWidth(k, hints, pad) - k.U(40) < want) hints = HintsFor(Mode, pad, BackSteps, compact: true);
+        ui.PlaceNextWidget(strip.X, strip.Y, strip.X + strip.Width, strip.Y + strip.Height);
+        var clicked = ui.HintBar(hints);
+        if (clicked >= 0 && clicked < hints.Length)
+        {
+            if (hints[clicked].Action == UiHintAction.Back && HasTopScreen()) Back(ui);
+            else if (hints[clicked].Action == UiHintAction.Search && _tab == ItemsTab) _focusSearch = true;
         }
 
-        float sidebar = Math.Min(306 * scale, width * .37f);
-        if (ui.BeginChild("contents", width - sidebar - 12 * scale, 0, UiChildFlags.Border | UiChildFlags.NavFlattened, noScroll))
-            DrawInventoryWorkspace(ui, scale);
-        ui.EndChild();
-        ui.SameLine(0, 12 * scale);
-        if (ui.BeginChild("chests", sidebar, 0, UiChildFlags.Border | UiChildFlags.NavFlattened, noScroll))
-            DrawChests(ui, scale);
-        ui.EndChild();
+        if (line.Text.Length == 0) return;
+        float x = strip.X + k.U(10), cy = strip.Y + strip.Height / 2, room = strip.Width - HintsWidth(k, hints, pad) - k.U(50);
+        if (line.Badge is { } badge)
+        {
+            var bw = LedgerLook.BadgeWidth(k, badge);
+            k.Badge(x + bw, cy, badge, line.Tone);
+            x += bw + k.U(12);
+            room -= bw + k.U(12);
+        }
+        var shown = k.Fit(line.Text, GameTextStyle.UiControl, 21, Math.Max(k.U(40), room));
+        var (tw, th) = k.Measure(shown, GameTextStyle.UiControl, 21);
+        k.Text(x, cy - th / 2, shown, GameTextStyle.UiControl, 21, line.Tone == UiTone.Warn ? UiToken.Warn : UiToken.Sub);
+        // a cut message shows whole while the pointer rests on it
+        if (shown != line.Text && ui.Pointer is { } p && p.X >= x && p.X <= x + tw && p.Y >= cy - th && p.Y <= cy + th)
+            k.Tip(x, cy - th - k.U(40), line.Text, strip.X + strip.Width);
     }
 
     private static string PendingText(Pending command) => command.Action switch
@@ -605,340 +699,7 @@ internal sealed partial class TerminalPanel(Func<LedgerRequest, bool> request, F
         _ => "Reading the Flame…"
     };
 
-    private static bool ActionButton(UiDraw ui, string label, bool enabled, bool small = false)
-    {
-        if (enabled) return small ? ui.SmallButton(label) : ui.Button(label);
-
-        using var text = ui.PushColor(UiColorSlot.Text, ui.Palette.TextMuted);
-        using var fill = ui.PushColor(UiColorSlot.Button, Slate);
-        using var hover = ui.PushColor(UiColorSlot.ButtonHovered, Slate);
-        using var active = ui.PushColor(UiColorSlot.ButtonActive, Slate);
-        _ = small ? ui.SmallButton(label) : ui.Button(label);
-        return false;
-    }
-
-    private void DrawContents(UiDraw ui, float scale)
-    {
-        using (ui.Font(UiFont.GameBold)) ui.Text(Gold, "Contents");
-        if (_oversized)
-        {
-            ui.TextWrapped("There are too many item types to display in one reading. Unbind a chest to narrow the list.");
-            return;
-        }
-
-        ui.SameLine();
-        ui.TextDisabled($"{_filtered.Length:N0} {(_filtered.Length == 1 ? "item type" : "item types")}");
-        DrawSearchBar(ui, scale);
-
-        if (_filtered.Length == 0)
-        {
-            var empty = _filter.Trim().Length != 0 ? "No matching items."
-                : _bindings.Length == 0 ? "Bind a chest to add its contents."
-                : _bindings.Any(chest => chest.Present) ? "The chests in reach are empty."
-                : _bindings.All(chest => chest.Missing) ? "The bound chests are missing. Unbind them to get their Ledger Pages back."
-                : "The bound chests are out of reach.";
-            ui.TextWrapped(empty);
-            return;
-        }
-
-        var caption = _focusedStock.Length > 0 ? _focusedStock : _selected is { } selected
-            ? $"{selected.Name}  ·  {selected.Count:N0}" : "Select an item to withdraw.";
-        DrawInventoryCaption(ui, caption);
-        _focusedStock = "";
-
-        if (ui.BeginChild("item-slots", 0, 0, UiChildFlags.NavFlattened, UiWindowFlags.AlwaysVerticalScrollbar))
-            DrawGrid(ui, scale, _filtered.Length, 70, "stock", _stockScroll, i => _filtered[i].Id,
-                (i, x, y, side) => DrawSlot(ui, _filtered[i], x, y, side, scale));
-        ui.EndChild();
-    }
-
-    private void DrawInventoryCaption(UiDraw ui, string caption)
-    {
-        var width = ui.Cursor.AvailWidth;
-        var singleLine = caption.Replace('\r', ' ').Replace('\n', ' ');
-        ui.TextDisabled(singleLine);
-        if (_mouseDrag.Dragging is null && ui.ItemHovered && ui.MeasureText(singleLine).Width > width) ui.Tooltip(caption);
-    }
-
-    private void DrawGrid(UiDraw ui, float scale, int count, int cellSize, string pane, TerminalGridScroll scroll,
-        Func<int, ulong> keyAt, Action<int, float, float, float> drawSlot)
-    {
-        var origin = ui.Cursor;
-        if (count <= 0 || origin.AvailWidth <= 0 || origin.WindowHeight <= 0) return;
-
-        float gap = Math.Max(1, MathF.Round(7 * scale));
-        float preferred = cellSize * scale;
-        int columns = Math.Max(1, (int)MathF.Ceiling((origin.AvailWidth + gap) / (preferred + gap)));
-        float side = Math.Max(1, MathF.Floor((origin.AvailWidth + gap) / columns - gap));
-        float pitch = side + gap;
-        int rows = (count + columns - 1) / columns;
-        var target = scroll.ScrollTarget(count, columns, pitch, keyAt);
-        var scrollMax = Math.Max(0, rows * pitch - gap - origin.WindowHeight);
-        var visibleScroll = Math.Clamp(target ?? origin.ScrollY, 0, scrollMax);
-        if (Math.Abs(visibleScroll - origin.ScrollY) >= .5f)
-        {
-            // ScrollHere targets the previous item's top minus item spacing.
-            using var noSpacing = ui.PushVar(UiStyleVar.ItemSpacing, 0, 0);
-            ui.SetCursor(origin.X, origin.Y + visibleScroll);
-            ui.Space(0, 0);
-            ui.ScrollHere(0);
-            ui.SetCursor(origin.X, origin.Y);
-        }
-        scroll.Remember(count, columns, pitch, visibleScroll, keyAt);
-
-        // ImGui reports the cursor in unscrolled window coordinates, and scroll and height separately.
-        // Apply a pending scroll to the drawing immediately; the native scrollbar adopts it next frame.
-        int topRow = (int)MathF.Floor(visibleScroll / pitch);
-        int first = Math.Clamp(topRow - 1, 0, rows - 1);
-        int end = Math.Min(rows, (int)MathF.Ceiling((visibleScroll + origin.WindowHeight) / pitch) + 1);
-        for (int row = first; row < end; row++)
-        {
-            var y = origin.Y + row * pitch + origin.ScrollY - visibleScroll;
-            for (int column = 0; column < columns; column++)
-            {
-                int index = row * columns + column;
-                if (index >= count) break;
-                if (_jumpTo == pane && row == Math.Clamp(topRow, first, end - 1) && HasTopScreen())
-                {
-                    ui.FocusKeyboardHere();
-                    _jumpTo = null;
-                }
-                drawSlot(index, origin.X + column * pitch, y, side);
-            }
-        }
-        ui.SetCursor(origin.X, origin.Y + rows * pitch - gap - 1);
-        ui.Space(1, 1);
-    }
-
-    private void DrawSlot(UiDraw ui, NamedStock item, float x, float y, float side, float scale)
-    {
-        ui.SetCursor(x, y);
-        using var id = ui.Id(item.Key);
-        using var fill = ui.PushColor(UiColorSlot.Button, _selected?.Id == item.Id ? Chosen : Slot);
-        using var edge = ui.PushVar(UiStyleVar.FrameBorderSize, Math.Max(1, scale));
-        if (ui.Button("##stock-item", side, side) && _mouseDrag.Dragging is null) SelectStock(item);
-        var rect = ui.LastItem;
-        HandleStockSlot(ui, item, rect);
-        if (!rect.Visible) return;
-        if (rect.Hovered && _mouseDrag.Dragging is null)
-            ui.Tooltip($"{item.Name}\n{item.Count:N0} in bound chests" + TransferShortcuts);
-
-        DrawSlotArt(ui, item.Icon, item.Count, rect, x, y, side, scale);
-        if (_mouseDrag.Dragging?.Stock?.Id == item.Id) DimLiftedSlot(ui, rect, scale);
-    }
-
-    private static void DrawSlotArt(UiDraw ui, ItemId item, long quantity, UiItem rect,
-        float x, float y, float side, float scale)
-    {
-        float inset = 6 * scale;
-        float art = Math.Max(1, side - 2 * inset);
-        ui.SetCursor(x + inset, y + inset);
-        ui.ItemIconTrimmed(item, art);
-
-        DrawQuantity(ui, TerminalInventoryDrag.Area.Of(rect), quantity.ToString("N0"), scale, quantity);
-    }
-
-    private static void DrawQuantity(UiDraw ui, TerminalInventoryDrag.Area bounds, string count, float scale,
-        long? quantity = null)
-    {
-        float font = 13 * scale;
-        float textWidth = ui.MeasureText(count, font).Width;
-        float available = Math.Max(1, bounds.Right - bounds.Left - 10 * scale);
-        if (quantity is { } n && textWidth > available)
-        {
-            count = n.ToString("0.##e+0");
-            textWidth = ui.MeasureText(count, font).Width;
-        }
-        if (textWidth > available)
-        {
-            font *= available / textWidth;
-            textWidth = available;
-        }
-        float right = bounds.Right - 3 * scale;
-        float bottom = bounds.Bottom - 3 * scale;
-        float left = Math.Max(bounds.Left + 2 * scale, right - textWidth - 5 * scale);
-        float top = bottom - font - 3 * scale;
-        ui.DrawRect(UiLayer.Window, left, top, right, bottom, CountBackground, 2 * scale);
-        ui.DrawText(UiLayer.Window, left + 2 * scale, top + scale, count, Pale, font);
-    }
-
-    private void DrawChests(UiDraw ui, float scale)
-    {
-        var idle = _pending is null;
-        if (_showNearby)
-        {
-            using (ui.Font(UiFont.GameBold)) ui.Text(Gold, "Chests in reach");
-            if (ActionButton(ui, "Back", idle)) CloseNearby();
-            ui.SameLine();
-            if (ActionButton(ui, "Scan again", idle && _canBind)) Send(LedgerAction.ScanNearby);
-            if (!_showNearby) return;
-            if (_nearby.Length == 0)
-            {
-                ui.TextWrapped("No unbound chests in reach. Connect a Flame Relay to extend it.");
-                return;
-            }
-            int pages = BindablePages;
-            ui.TextWrapped(pages > 0
-                ? $"Each binding uses one Ledger Page. You have {pages:N0} to bind with."
-                : "Each binding uses one Ledger Page. Craft pages from Paper and Wax at the Alchemist.");
-            if (_nearby.Length > 1)
-            {
-                int able = Math.Min(pages, _nearby.Length);
-                var label = able >= _nearby.Length ? $"Bind all {_nearby.Length} shown" : $"Bind {able} of {_nearby.Length} shown";
-                if (ActionButton(ui, label + "###bind-all", idle && able > 0)) Send(LedgerAction.BindAllNearby);
-                if (_mouseDrag.Dragging is null && able < _nearby.Length)
-                    ui.Tooltip("Chests are bound in the order shown while your Ledger Pages last.");
-            }
-        }
-        else
-        {
-            using (ui.Font(UiFont.GameBold)) ui.Text(Gold, "Bound chests");
-            int missing = _bindings.Count(row => row.Missing);
-            ui.TextDisabled($"{_bindings.Count(row => row.Present):N0} of {_bindings.Length:N0} in reach" +
-                (missing > 0 ? $", {missing:N0} missing" : "") + $"  ·  limit {_limit:N0}");
-            ui.TextDisabled($"{_relays:N0} connected {(_relays == 1 ? "relay" : "relays")}");
-            if (_canBind) DrawPages(ui, idle);
-            bool room = _bindings.Length < _limit;
-            if (_canBind && room && ActionButton(ui, "Find chests", idle && !_stale))
-                Send(LedgerAction.ScanNearby);
-            if (_canBind && _bindings.Length > 0) DrawUnbindAll(ui, scale, idle && !_stale);
-            if (_bindings.Length == 0)
-            {
-                ui.TextWrapped($"The Flame can read chests within {_reach} m of this ledger or a connected Flame Relay.");
-                return;
-            }
-        }
-
-        if (ui.BeginChild("chest-list", 0, 0, UiChildFlags.NavFlattened))
-        {
-            if (_scrollChestsToTop)
-            {
-                var origin = ui.Cursor;
-                ui.Space(0, 0);
-                ui.ScrollHere(0);
-                ui.SetCursor(origin.X, origin.Y);
-                _scrollChestsToTop = false;
-            }
-            if (_showNearby) DrawNearbyRows(ui);
-            else DrawBoundRows(ui, scale);
-        }
-        ui.EndChild();
-    }
-
-    private void DrawNearbyRows(UiDraw ui)
-    {
-        foreach (var chest in _nearby)
-        {
-            using var id = ui.Id($"nearby-{chest.Entity.Value}");
-            ui.Separator();
-            ui.TextWrapped(chest.Name);
-            ui.TextDisabled($"{chest.Distance / 10.0:0.#} m from ledger");
-            if (ActionButton(ui, "Bind chest", _pending is null && _canBind && BindablePages > 0, small: true))
-                Send(LedgerAction.BindNearby, chest.Entity);
-        }
-    }
-
-    private void DrawBoundRows(UiDraw ui, float scale)
-    {
-        foreach (var chest in _bindings)
-        {
-            using var id = ui.Id(chest.Id.ToString());
-            ui.Separator();
-            ui.TextWrapped(chest.Name);
-            if (chest.Missing)
-            {
-                using var tone = ui.PushColor(UiColorSlot.Text, Warning);
-                ui.TextWrapped("Missing: picked up or destroyed");
-            }
-            else if (!chest.Present) ui.TextDisabled("Out of reach");
-            if (!chest.Paid) ui.TextDisabled("Bound before Ledger Pages");
-            bool actionable = _pending is null && !_stale;
-            if (_confirm is { } confirmation && confirmation.Chest == chest.Id)
-            {
-                bool taking = confirmation.Action == LedgerAction.TakeChest;
-                ui.TextWrapped(taking ? "Move all items that fit into your backpack?"
-                    : chest.Paid ? "Remove this binding and return its Ledger Page to your backpack?"
-                    : "Remove this binding? It was free, so no page returns.");
-                if (ActionButton(ui, taking ? "Take all items" : "Unbind chest", actionable, small: true))
-                    Send(confirmation.Action, binding: chest.Id);
-                ui.SameLine();
-                if (ui.SmallButton("Cancel")) _confirm = null;
-                continue;
-            }
-
-            if (chest.Present)
-            {
-                bool fit = ui.Cursor.AvailWidth > 190 * scale;
-                if (ActionButton(ui, "Quick stack", actionable, small: true))
-                    Send(LedgerAction.QuickStack, binding: chest.Id);
-                if (_mouseDrag.Dragging is null) ui.Tooltip("Deposit items that can stack with items in this chest.");
-                if (fit) ui.SameLine();
-                if (ActionButton(ui, "Take all", actionable, small: true))
-                    _confirm = (chest.Id, LedgerAction.TakeChest);
-            }
-            if (_canBind && ActionButton(ui, "Unbind", actionable, small: true))
-                _confirm = (chest.Id, LedgerAction.Unbind);
-        }
-    }
-
-    // Two presses: the first arms it, showing what it does and a draining bar; a second within the window sends it.
-    private void DrawUnbindAll(UiDraw ui, float scale, bool actionable)
-    {
-        long now = Environment.TickCount64;
-        bool armed = _confirm is { Action: LedgerAction.UnbindAll } && now - _confirmAt < UnbindAllWindowMs;
-        if (!armed)
-        {
-            if (_confirm is { Action: LedgerAction.UnbindAll }) _confirm = null;
-            if (ActionButton(ui, "Unbind all###unbind-all", actionable, small: true))
-            {
-                _confirm = (Guid.Empty, LedgerAction.UnbindAll);
-                _confirmAt = now;
-            }
-            if (_mouseDrag.Dragging is null)
-                ui.Tooltip("Remove every binding of this ledger and get their Ledger Pages back. It asks once more first.");
-            return;
-        }
-
-        int chests = _bindings.Length, pages = _bindings.Count(row => row.Paid);
-        using (ui.PushColor(UiColorSlot.Text, Warning))
-            ui.TextWrapped((chests == 1 ? "Unbind the one bound chest?" : $"Unbind all {chests:N0} chests?") + (pages switch
-            {
-                0 => " They were bound before Ledger Pages, so no page returns.",
-                1 => " Its Ledger Page returns to your backpack.",
-                _ => $" Their {pages:N0} Ledger Pages return to your backpack."
-            }));
-        bool ready = actionable && now - _confirmAt >= UnbindAllArmMs;
-        bool confirmed;
-        using (ui.PushColor(UiColorSlot.Button, Ember))
-        using (ui.PushColor(UiColorSlot.ButtonHovered, EmberHover))
-        using (ui.PushColor(UiColorSlot.ButtonActive, EmberHover))
-            confirmed = ActionButton(ui, $"Unbind all {chests:N0}###unbind-all", ready, small: true);
-        var button = ui.LastItem;
-        // The bar drains over the window; it fills in while the second press is not taken yet.
-        float left = button.MinX, width = button.MaxX - button.MinX;
-        float share = ready ? 1 - (now - _confirmAt) / (float)UnbindAllWindowMs : (now - _confirmAt) / (float)UnbindAllArmMs;
-        float bar = Math.Max(2, 2 * scale);
-        ui.DrawRect(UiLayer.Window, left, button.MaxY - bar, left + width * Math.Clamp(share, 0, 1), button.MaxY,
-            ready ? Warning : Brass, bar / 2);
-        if (confirmed && ready) Send(LedgerAction.UnbindAll);
-        ui.SameLine();
-        if (ui.SmallButton("Cancel###unbind-all-cancel")) _confirm = null;
-    }
-
-    private int BindablePages => _pages.Carried + _pages.Spare;
-
-    private void DrawPages(UiDraw ui, bool idle)
-    {
-        var line = $"Ledger Pages: {_pages.Carried:N0} in your backpack";
-        if (_pages.Spare > 0) line += $", {_pages.Spare:N0} spare in the ledger";
-        ui.TextDisabled(line);
-        if (_mouseDrag.Dragging is null && ui.ItemHovered)
-            ui.Tooltip("Binding a chest uses one Ledger Page. Unbinding returns it to your backpack.");
-        if (_pages.Spare <= 0 && _pages.Stored <= 0) return;
-        if (ActionButton(ui, "Take back", idle && !_stale, small: true)) Send(LedgerAction.TakeBack);
-        if (_mouseDrag.Dragging is null)
-            ui.Tooltip("Return spare Ledger Pages and anything else kept in the ledger to your backpack. Pages for bound chests stay.");
-    }
+    internal static string Plural(long count, string one, string many) => count == 1 ? $"1 {one}" : $"{count:N0} {many}";
 
     public void Dispose()
     {
@@ -951,8 +712,5 @@ internal sealed partial class TerminalPanel(Func<LedgerRequest, bool> request, F
         _cancelKey?.Dispose();
         _splitScreen?.Dispose();
         _screen?.Dispose();
-        _seal?.Dispose();
-        _splitTheme?.Dispose();
-        _theme?.Dispose();
     }
 }

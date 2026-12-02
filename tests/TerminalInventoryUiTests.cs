@@ -16,10 +16,19 @@ public sealed class TerminalInventoryUiTests
         Assert.Equal(1, TerminalPanel.SplitLimit(1, fromDrop: true));
         Assert.Equal(7, TerminalPanel.SplitLimit(7, fromDrop: true));
         Assert.Equal(LedgerItemRequest.MaxQuantity, TerminalPanel.SplitLimit(long.MaxValue));
-        Assert.True(TerminalPanel.TrySplitAmount(" 6 ", 6, out var amount));
-        Assert.Equal(6, amount);
-        foreach (var invalid in new[] { "", "0", "-2", "2.5", "7", "2 4", "999999999999" })
-            Assert.False(TerminalPanel.TrySplitAmount(invalid, 6, out _));
+    }
+
+    [Fact]
+    public void SplitSliderValuesBecomeWholeAmountsInsideTheLimit()
+    {
+        Assert.Equal(6, TerminalPanel.SplitAmount(6, 6));
+        Assert.Equal(3, TerminalPanel.SplitAmount(2.6f, 6));
+        Assert.Equal(1, TerminalPanel.SplitAmount(0, 6));
+        Assert.Equal(1, TerminalPanel.SplitAmount(-4, 6));
+        Assert.Equal(6, TerminalPanel.SplitAmount(7.4f, 6));
+        Assert.Equal(6, TerminalPanel.SplitAmount(1e12f, 6));
+        Assert.Equal(1, TerminalPanel.SplitAmount(float.NaN, 6));
+        Assert.Equal(0, TerminalPanel.SplitAmount(3, 0));
     }
 
     [Fact]

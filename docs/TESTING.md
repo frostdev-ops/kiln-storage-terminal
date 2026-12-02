@@ -11,6 +11,11 @@ The unit tests load the mod in Kiln.TestKit and check the relay network, the par
 the four relay looks: their blocks, their cooked model ids, and that each look's flame point sits inside its own amber
 crystal in the glTF.
 
+Since 0.8.0 they also check the rules behind the screen (LedgerScreenTests): the stock's order and search, the chest
+search and the chest states in words, the foot's message badges, the hint lists per view and device, the tile and slot
+grids, short counts and the split amount. The screen itself is drawn offline with Kiln's UI preview
+(tools/ui-preview in the Kiln repository): the mod's built DLL in a preview scene, with a reading put into its panel.
+
 ## In the game (0.7.0 relay looks)
 
 What only a real game shows. Use a world with a Flame Altar base, a placed Flamebound Ledger and a bound chest.

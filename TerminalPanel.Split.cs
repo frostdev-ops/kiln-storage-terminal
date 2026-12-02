@@ -3,12 +3,16 @@ using Kiln;
 
 namespace KilnStorageTerminal;
 
+// Split stack (Ctrl-click, Ctrl-drag, the top face button, the inspector's Split): a small framed screen over the ledger
+// with the item in its slot, where it goes, the game's slider for the amount (its number takes a typed value), quick picks,
+// and Move. The move is the same checked transfer as a drag.
 internal sealed partial class TerminalPanel
 {
-    private const string TransferShortcuts = "\nShift-drag: move a full stack\nShift-click: move to an empty slot\nCtrl-click or Ctrl-drag: choose amount";
     private UiScreen? _splitScreen;
-    private UiTheme? _splitTheme;
+    private readonly UiKit _splitKit = new();
     private StackSplit? _split;
+    private static readonly UiHint[] SplitHints =
+        [new(UiHintAction.Move, "Amount"), new(UiHintAction.Confirm, "Choose"), new(UiHintAction.Back, "Cancel")];
 
     private sealed class StackSplit(TerminalInventoryDrag.Source source, BackpackRow? target, int limit, bool fromDrop)
     {
@@ -16,8 +20,7 @@ internal sealed partial class TerminalPanel
         internal BackpackRow? Target { get; } = target;
         internal int Limit { get; } = limit;
         internal bool FromDrop { get; } = fromDrop;
-        internal int Slider = (limit + 1) / 2;
-        internal string Text = ((limit + 1) / 2).ToString(CultureInfo.InvariantCulture);
+        internal int Amount = (limit + 1) / 2;
     }
 
     private void HandleInventoryGesture(UiDraw ui, UiItem rect, TerminalInventoryDrag.Source source)
@@ -68,9 +71,10 @@ internal sealed partial class TerminalPanel
     internal static int SplitLimit(long count, bool fromDrop = false) =>
         count <= 0 ? 0 : (int)Math.Min(fromDrop ? count : count - 1, LedgerItemRequest.MaxQuantity);
 
-    internal static bool TrySplitAmount(string text, int limit, out int amount) =>
-        int.TryParse(text.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out amount) &&
-        amount > 0 && amount <= limit;
+    /// <summary>The slider's value as an amount to move: rounded to a whole item, at least one and at most
+    /// <paramref name="limit"/> (a typed number outside the range is kept inside it).</summary>
+    internal static int SplitAmount(float value, int limit) =>
+        limit <= 0 ? 0 : float.IsFinite(value) ? (int)Math.Clamp(MathF.Round(value), 1, limit) : 1;
 
     private void OpenSplit(TerminalInventoryDrag.Source source, BackpackRow? target = null, bool fromDrop = false)
     {
@@ -97,6 +101,7 @@ internal sealed partial class TerminalPanel
             }
         }
         _split = new(source, target, limit, fromDrop);
+        if (_splitScreen is not null) _splitScreen.Title = fromDrop ? "Move items" : "Split stack";
         _splitScreen?.Open();
     }
 
@@ -125,56 +130,87 @@ internal sealed partial class TerminalPanel
                 CloseSplit();
                 return;
             }
-
-            float scale = Math.Min(ui.Scale, Math.Min(ui.Width / 550, ui.Height / 550));
-            float width = 365 * scale, height = 250 * scale;
-            ui.SetCursor((ui.Width - width) / 2, (ui.Height - height) / 2);
-            using var bodyFont = ui.FontSize(16 * scale / ui.Scale);
-            using var bg = ui.PushColor(UiColorSlot.ChildBg, Slate);
-            using var padding = ui.PushVar(UiStyleVar.WindowPadding, 16 * scale, 13 * scale);
-            using var spacing = ui.PushVar(UiStyleVar.ItemSpacing, 8 * scale, 7 * scale);
-            if (ui.BeginChild("split-amount", width, height, UiChildFlags.Border | UiChildFlags.NavFlattened))
-                DrawSplitControls(ui, split, scale);
-            ui.EndChild();
+            if (!UiWidgets.Available)
+            {
+                CloseSplit();
+                return;
+            }
+            DrawSplitControls(ui, _splitKit.Begin(ui), split);
         }
     }
 
-    private void DrawSplitControls(UiDraw ui, StackSplit split, float scale)
+    private void DrawSplitControls(UiDraw ui, UiKit k, StackSplit split)
     {
-        using (ui.Font(UiFont.GameBold)) ui.Text(Gold, split.FromDrop ? "Move items" : "Split stack");
+        var area = k.ContentArea;
+        var stripH = k.U(k.Tokens.Metric(UiMetric.FooterHeight) * 0.7f);
+        float x0 = area.X + k.U(10), x1 = area.X + area.Width - k.U(10), y = area.Y + k.U(6);
         var stock = split.Source.Stock;
         var bag = split.Source.Backpack;
-        ui.ItemIconTrimmed(split.Source.Face, 40 * scale);
-        ui.SameLine();
-        DrawInventoryCaption(ui, stock?.Name ?? BagLabel(bag!.Value));
-        ui.TextDisabled(stock is null ? "Move to bound storage"
-            : split.Target is { } target ? $"Move to backpack slot {Array.IndexOf(_backpack!.Rows, target) + 1}"
-            : "Move to backpack");
-        ui.Separator();
 
-        ui.NextItemWidth(-1);
-        if (ui.Slider("##split-slider", ref split.Slider, 1, split.Limit))
-            split.Text = split.Slider.ToString(CultureInfo.InvariantCulture);
-        ui.DefaultFocus();
-        bool entered = ui.TextField("##split-quantity", ref split.Text, 16, UiTextFieldFlags.EnterReturns,
-            width: 95 * scale);
-        var valid = TrySplitAmount(split.Text, split.Limit, out int amount);
-        if (valid) split.Slider = amount;
-        ui.SameLine();
-        ui.Text(valid ? Pale : Warning, $"Quantity (1–{split.Limit:N0})");
+        // the item in its slot, its name and where it goes
+        var side = k.U(84);
+        LedgerLook.Slot(k, x0, y, x0 + side, y + side, hovered: false);
+        LedgerLook.Item(k, split.Source.Face, x0 + side * 0.1f, y + side * 0.1f, side * 0.8f);
+        LedgerLook.Count(k, x0 + side - k.U(3), y + side - k.U(3), side - k.U(8), stock?.Count ?? bag!.Value.Count);
+        float tx = x0 + side + k.U(22);
+        var name = stock?.Name ?? BagLabel(bag!.Value);
+        var nameH = k.LineHeight(GameTextStyle.UiSubsection) * k.TextGrow;
+        var where = stock is null ? "To bound storage"
+            : split.Target is { } target ? $"To backpack slot {SlotNumber(target)}"
+            : "To your backpack";
+        var textTop = y + (side - nameH - k.LineHeight(GameTextStyle.UiControl, 21) * k.TextGrow) / 2;
+        k.Text(tx, textTop, k.Fit(name, GameTextStyle.UiSubsection, 0, x1 - tx), GameTextStyle.UiSubsection, 0, UiToken.Ink);
+        k.Text(tx, textTop + nameH, where, GameTextStyle.UiControl, 21, UiToken.Sub);
+        y += side + k.U(6);
 
-        bool move = ActionButton(ui, "Move", valid) || (valid && ui.HasBlockWidgets && entered);
-        ui.SameLine();
-        if (ui.Button("Cancel"))
+        // the amount: the game's slider (its number takes a typed value) and quick picks
+        y = k.Divider(x0, x1, y, "Amount", $"1–{split.Limit.ToString("N0", CultureInfo.CurrentCulture)}");
+        var ch = k.U(k.Tokens.Metric(UiMetric.ControlHeight));
+        ui.PlaceNextWidget(x0, y + k.U(8), x1, y + k.U(8) + ch);
+        float value = split.Amount;
+        if (ui.ValueSlider("##ledger.split.amount", ref value, 1, split.Limit, 1, "%.0f",
+                new UiWidgetOptions { DefaultFocus = true, Width = (x1 - x0) / k.Scale }))
+            split.Amount = SplitAmount(value, split.Limit);
+        bool submitted = ui.LastWidget.Submitted;
+        y += k.U(8) + ch + k.U(14);
+        var bh = k.U(k.Tokens.Metric(UiMetric.ButtonHeight) * 0.8f);
+        float px = x0, gap = k.U(10);
+        foreach (var (label, amount) in new[] { ("One", 1), ("Half", (split.Limit + 1) / 2), ("All", split.Limit) })
+        {
+            var w = LedgerLook.ButtonWidth(k, label, 110);
+            ui.PlaceNextWidget(px, y, px + w, y + bh);
+            if (ui.ActionButton(label + "##ledger.split.pick", UiButtonKind.Secondary,
+                    new UiWidgetOptions { Compact = true, Selected = split.Amount == amount }))
+                split.Amount = amount;
+            px += w + gap;
+        }
+
+        // the foot: Move (gold) and Cancel, over the hint bar
+        var bottom = area.Y + area.Height - stripH - k.U(12);
+        var fullH = k.U(k.Tokens.Metric(UiMetric.ButtonHeight));
+        string move = $"Move {split.Amount.ToString("N0", CultureInfo.CurrentCulture)}###ledger.split.move";
+        var (a0, a1, b0, b1) = LedgerLook.TwoButtons(k, x0, x1, move, "Cancel");
+        ui.PlaceNextWidget(a0, bottom - fullH, a1, bottom);
+        bool go = ui.ActionButton(move, UiButtonKind.Primary) || submitted;
+        ui.PlaceNextWidget(b0, bottom - fullH, b1, bottom);
+        if (ui.ActionButton("Cancel##ledger.split.cancel", UiButtonKind.Secondary))
         {
             CloseSplit();
             return;
         }
-        if (!move || !IsTopScreen(_splitScreen)) return;
+        ui.PlaceNextWidget(area.X, area.Y + area.Height - stripH, area.X + area.Width, area.Y + area.Height);
+        if (ui.HintBar(SplitHints) == 2)
+        {
+            CloseSplit();
+            return;
+        }
+
+        if (!go || !IsTopScreen(_splitScreen)) return;
+        var amountToMove = SplitAmount(split.Amount, split.Limit);
         CloseSplit();
         if (bag is { } slot)
-            Deposit(slot, exact: amount);
+            Deposit(slot, exact: amountToMove);
         else
-            Withdraw(stock!, split.Target, exact: amount);
+            Withdraw(stock!, split.Target, exact: amountToMove);
     }
 }

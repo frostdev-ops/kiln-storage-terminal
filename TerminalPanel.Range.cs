@@ -57,23 +57,74 @@ internal sealed partial class TerminalPanel
             Hud.Toast("Range preview expired. Survey again at the ledger.", ToastKind.Info, 4);
     }
 
-    private void DrawRangeButton(UiDraw ui)
+    /// <summary>The range button's words, whether it can act, and its tip.</summary>
+    private (string Label, bool Enabled, string Tip) RangeAction()
     {
         bool available = Render.Available && Render.CameraAvailable;
         bool visible = _rangeOverlay.Visible;
-        var label = visible ? "Hide range" : _pendingRange is not null ? "Surveying range…" : "Show range";
-        if (ActionButton(ui, label, visible || available && _ready && _pendingRange is null))
+        var label = visible ? "Hide range###ledger.range" : _pendingRange is not null ? "Surveying…###ledger.range" : "Show range###ledger.range";
+        var tip = available ? $"Follow the {_reach} m chest and {LedgerReach.RelayRadius} m relay guides in the world for 45 seconds."
+            : "World drawing is unavailable on this Kiln client.";
+        return (label, visible || available && _ready && _pendingRange is null, tip);
+    }
+
+    private void RangeButton(UiDraw ui, float x0, float y0, float x1, float y1, UiButtonKind kind)
+    {
+        var (label, enabled, tip) = RangeAction();
+        ui.PlaceNextWidget(x0, y0, x1, y1);
+        if (ui.ActionButton(label, kind, new UiWidgetOptions { Disabled = !enabled }) && enabled && HasTopScreen())
         {
-            if (visible) _rangeOverlay.Hide();
+            if (_rangeOverlay.Visible) _rangeOverlay.Hide();
             else
             {
                 RequestRange();
                 ui.CloseScreen();
             }
         }
-        if (_mouseDrag.Dragging is null)
-            ui.Tooltip(available ? $"Follow the {_reach} m chest and {LedgerReach.RelayRadius} m relay guides in the world for 45 seconds."
-                : "World drawing is unavailable on this Kiln client.");
+        _ = ui.InfoTip(tip);
+    }
+
+    /// <summary>Where the range guides are: in the world (seconds left), surveying, hidden with time left, or off.</summary>
+    private (string Words, UiToken Ink) RangeGuides()
+    {
+        long left = (_rangeExpires - Environment.TickCount64 + 999) / 1000;
+        return _rangeOverlay.Visible && left > 0 ? ($"Shown · {left} s", UiToken.Ok)
+            : _pendingRange is not null ? ("Surveying", UiToken.Info)
+            : _lastRange is not null && left > 0 ? ($"Hidden · {left} s left", UiToken.Sub)
+            : ("Off", UiToken.Sub);
+    }
+
+    // The range row: the ledger's reach, its relays, the range guides and their keys, and the amber motes.
+    private void RangeInspector(UiDraw ui, UiKit k, UiRect info)
+    {
+        float x0 = info.X + k.U(35), x1 = info.X + info.Width - k.U(35);
+        var top = k.InspectorTop(info, LedgerLook.ReachIcon, "Ledger range",
+            $"{_reach} m around the ledger and {Plural(_relays, "relay", "relays")}");
+        var bottom = k.InspectorFootBottom(info);
+        var bh = k.U(k.Tokens.Metric(UiMetric.ButtonHeight));
+        var (bx0, bx1, y) = LedgerLook.BeginBody(k, "##ledger.range", x0, x1, top, bottom - bh - k.U(16));
+        y += k.Paragraph(bx0, y, bx1 - bx0,
+            $"Show range draws the {_reach} m chest reach in amber and the {LedgerReach.RelayRadius} m relay links in blue, in the world, for 45 seconds. Floors, slopes and the altar’s bounds shape the reach.",
+            GameTextStyle.UiBody, 24, UiToken.Sub, lineGap: 1.36f) + k.U(UiKit.SectionGapUnits);
+        y = k.Divider(bx0, bx1, y, "Reach");
+        y = k.Pair(bx0, bx1, y, "Chest reach", $"{_reach} m");
+        y = k.Pair(bx0, bx1, y, "Relay link", $"{LedgerReach.RelayRadius} m");
+        y = k.Pair(bx0, bx1, y, "Connected relays", _relays.ToString("N0", System.Globalization.CultureInfo.CurrentCulture));
+        var (guides, ink) = RangeGuides();
+        y = k.Pair(bx0, bx1, y, "Range guides", guides, ink);
+        var keys = _rangeKey?.Key ?? KeyChord.None;
+        if (!keys.IsNone) y = k.Pair(bx0, bx1, y, "Show or hide", keys.ToString());
+        y = k.Divider(bx0, bx1, y + k.U(6), "Amber motes");
+        k.At(bx0, y + k.U(10));
+        bool motes = particlesVisible();
+        if (ui.Toggle("Show the motes and relay light##ledger.particles", ref motes) && HasTopScreen()) toggleParticles();
+        _ = ui.InfoTip("The motes drift from bound chests through the relays into the ledger. Your choice is kept in your Kiln profile.");
+        y = Math.Max(ui.LastWidget.MaxY, y + k.U(10)) + k.U(8);
+        LedgerLook.EndBody(k, bx0, bx1, y);
+
+        var (label, _, _) = RangeAction();
+        var w = LedgerLook.ButtonWidth(k, label, 170);
+        RangeButton(ui, x1 - w, bottom - bh, x1, bottom, UiButtonKind.Primary);
     }
 
     private void RequestRange()

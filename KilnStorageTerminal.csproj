@@ -1,8 +1,8 @@
-<Project Sdk="Kiln.Sdk/0.2.0-dev.31.35">
+<Project Sdk="Kiln.Sdk/0.2.0-dev.32.9">
   <PropertyGroup>
     <KilnModId>kiln-storage-terminal</KilnModId>
     <KilnModName>Flamebound Ledger</KilnModName>
-    <Version>0.7.1</Version>
+    <Version>0.8.0</Version>
     <Description>Bind chests to a Flamebound Ledger and move items through its relay network.</Description>
     <Authors>Frostdev</Authors>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
@@ -15,6 +15,8 @@
     <KilnServices>Blocks;Client;Content;Gameplay;Items;Network;Players;Queries;Vfx;Saves;Spawn;Stations;Ui;Testing;World</KilnServices>
     <KilnGameIds>None</KilnGameIds>
     <DefaultItemExcludes>$(DefaultItemExcludes);tests/**;reports/**;research_notes/**;dist/**;art/**</DefaultItemExcludes>
+    <!-- Kiln's game-look UI and its kit (UiKit, the widget set) are experimental (KILNX033): the ledger's screens use them. -->
+    <NoWarn>$(NoWarn);KILNX033</NoWarn>
   </PropertyGroup>
   <PropertyGroup Condition="'$(LedgerLab)' == 'true'">
     <KilnServices>$(KilnServices);Build</KilnServices>
@@ -24,8 +26,7 @@
   <ItemGroup>
     <InternalsVisibleTo Include="KilnStorageTerminal.Tests" />
     <None Update="LICENSE" CopyToOutputDirectory="PreserveNewest" />
-    <!-- the mod's icon in the Kiln Launcher and Kiln's in-game menu (Kiln 0.2.0-dev.32.2 or newer; older Kiln ignores
-         it): the 31.35 SDK does not copy a root mod-icon.png itself -->
+    <!-- the mod's icon in the Kiln Launcher, Kiln's in-game menu and the ledger's own screen (ModIcons) -->
     <None Update="mod-icon.png" CopyToOutputDirectory="PreserveNewest" />
     <None Update="shaders/relay-drift.hlsl;shaders/build/relay-drift.spv" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
