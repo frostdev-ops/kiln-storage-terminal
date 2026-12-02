@@ -8,11 +8,13 @@ namespace KilnStorageTerminal.Tests;
 //
 // A recipe without a knowledge requirement (Kiln's default "unlock": "always") is shown by the game's crafting menu only
 // once the player has picked up one of its ingredients: the game's rule for requirement-less recipes. Paper, Leather,
-// Bronze Bars, Amber, Wax and Copper Bars all have that lock in the game's item knowledge, so a character that had not
-// picked up any of them saw none of the six recipes (0.6.0 to 0.7.1), while the Alchemist's own recipes showed.
-// "unlock": "base" copies the requirement of the base recipe instead: the Alchemist Apprentice Set's, which is the
-// Alchemist's own unlock (world knowledge 0x6da00be7, NPC:npc_workshop_alchemist01). Needs nothing newer than Kiln
-// 0.2.0-dev.31.35, which reads "base" and "unlock" in a data pack.
+// Bronze Bars, Amber, Wax and Copper Bars all have that lock in the game's item knowledge (recipe lock, Pickup trigger),
+// and the pickups are player knowledge kept in the world's save, so a character that had not picked up any of them in
+// that world saw none of the six recipes (0.6.0 to 0.7.1), whatever it carried in from another world, while the
+// Alchemist's own recipes showed. "unlock": "base" copies the requirement of the base recipe instead: the Alchemist
+// Apprentice Set's, which is the Alchemist's own unlock (NPC_Workshop_Alchemist01's unlockRequirement, SimpleBool
+// 0x6da00be7 = 1; the same in the game's data from October 2026 to the 2026-12-01 updates, client and dedicated
+// server). Needs nothing newer than Kiln 0.2.0-dev.31.35, which reads "base" and "unlock" in a data pack.
 public sealed class RecipeUnlockTests
 {
     private const string Mod = "kiln-storage-terminal";
@@ -81,7 +83,11 @@ public sealed class RecipeUnlockTests
             Assert.Equal($"{Mod}.{relay}.recipe", (string?)r["name"]);
             Assert.Equal(BlockIds.Derive(Mod, "recipe", relay).ToString(), (string?)r["guid"]);
         }
+        // The GUIDs Kiln 0.2.0-dev.32.8 logged for 0.7.1's recipes in a player's game ("new content: recipe ... defined").
         Assert.Equal("b9ee38b9-0ef0-597b-99fa-282f7f1cf894", (string?)Recipe("flame-relay")["guid"]);
+        Assert.Equal("c78ee952-a2d9-5a3e-9498-f1a2d0d97637", (string?)Recipe("flame-relay-sconce")["guid"]);
+        Assert.Equal("74727122-7140-5efe-a315-b71639c4e47c", (string?)Recipe("flame-relay-brazier")["guid"]);
+        Assert.Equal("493b2d8b-d836-5e01-ac86-6f94334bb8d5", (string?)Recipe("flame-relay-hanging")["guid"]);
         Assert.Equal("641cf44f-668f-57e5-a39a-1a0eddc6ff2a", (string?)Recipe("flamebound-ledger")["guid"]);
         Assert.Equal("23755a3c-57e6-5977-bc3c-429ac78296fc", (string?)Recipe("ledger-page")["guid"]);
     }
