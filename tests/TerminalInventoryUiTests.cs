@@ -147,7 +147,8 @@ public sealed class TerminalInventoryUiTests
 
         // The pointer can arrive at the target on the release frame.
         drag.Update(new(35, 95), false, 42, 6);
-        Assert.Equal(source with { WholeStack = true }, drag.Dragging);
+        // (0.8.2: and Half, which within the backpack moves half the stack)
+        Assert.Equal(source with { WholeStack = true, Half = true }, drag.Dragging);
         Assert.False(drag.AwaitingModifiedClick);
         Assert.Equal(GestureModifier.None, drag.TakeClick(source, slot));
         Assert.True(drag.TryDrop(target));

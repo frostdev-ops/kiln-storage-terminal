@@ -20,7 +20,8 @@ public sealed class KilnStorageTerminalMod : Mod
         LedgerCirculation.Log = Log;
         // "8" (0.6.0): bindings say when their chest is missing, readings carry the host's rules and the shown item.
         // "9" (0.8.1): a reading can carry one bound chest's stacks, bindings carry nicknames, a take names one chest slot.
-        // "10" (0.8.2): stock, chest and backpack rows carry the item's look (category, rarity, level) for tips and the inspector.
+        // "10" (0.8.2): stock, chest and backpack rows carry the item's look (category, rarity, level) for tips and the inspector;
+        // an item request can move a backpack stack onto another backpack slot (Rearrange), and the backpack says whether it can.
         _channel = Network.Channel("kiln-storage-terminal:ledger", "10", maxMessageBytes: StockSnapshot.MaxBytes)
             .Register<LedgerRequest>((q, ctx) => _ = ReplyStock(ctx, q.Visit, () => Read(ctx.Player, q, ctx.Channel.MaxMessageBytes)), NetDirection.ToServer)
             .Register<LedgerItemRequest>((q, ctx) => _ = ReplyStock(ctx, q.Visit, () => _ledger.TransferItem(ctx.Player, q, ctx.Channel.MaxMessageBytes)), NetDirection.ToServer)

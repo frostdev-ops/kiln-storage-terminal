@@ -97,6 +97,30 @@ game and in other languages, the host's looks on a dedicated server (which reads
 lines (Kiln's `ui.item_detail` capture after the player inspects an item in the game's inventory), and the choice kept in
 the real client config across a restart.
 
+### Moves within the backpack (0.8.2)
+
+`BackpackMoveTests` checks moves within the reader's backpack, which the host makes with Kiln's `Items.MoveWithin` (Kiln
+0.2.0-dev.32.11): a move (a stack into an empty slot, onto the same item, onto another item or a piece of gear, a piece
+into an empty slot) round trips with both slots as the reader saw them, and a request is refused for the same slot twice,
+no target, a count outside 1 to the stack's, a piece counted as more than one, an empty target with a count or a piece, a
+piece without its stamp, or a chest's fields; other item requests carry no target. A backpack reading says whether the
+host moves within it (needs a newer Kiln, off now, available), across its parts at Kiln's smallest message limit, and an
+unknown or contradictory value is refused. The host's checks before Kiln is asked: equipped slots stay (either side),
+gear Kiln cannot check by its stamp and slots of other pages are refused, a slot that no longer holds what the reader saw
+(another count, a ghost, another item or piece, an item where the reader saw none) is "changed", part of a stack onto
+another item is "no room", and an empty slot that keeps an old item id is empty. Each Kiln result becomes one answer
+(moved, merged in part, no room, changed, refused, off), all but "off" with a fresh reading. A move needs the reader's own
+visit, in order (TestKit has no base service, so a valid one stops at the reader's checks). The gestures: a drag moves,
+merges or swaps the whole stack, Shift half of it (rounded up), never onto a full stack (when the reader knows the max
+stack) and never part of a stack onto another item; pieces of one item swap; equipped and unchecked gear stay; every
+planned move is a valid request the host takes as it is; the drop's tip and each answer's message; the carried stack's
+hints. The binding: Kiln 32.11's `MoveWithin` signature binds and calls through, an older `Items` or another signature
+leaves the moves off, and on the Kiln 32.9 the tests build with they are off and say they need 32.11.
+
+Not verified offline, only in a game: Kiln's move itself (host-tested by Kiln only), the drag, Shift-drag, the amount box
+and the controller's carry in the ledger, which empty slots the game's selection still names (Kiln refuses those), and
+the moves on a dedicated server and for a joined player.
+
 ### Collision regression (0.8.0)
 
 `LedgerCollisionTests` compares the placed box, the item's placement collider and the placement AABB with all corners

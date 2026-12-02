@@ -57,6 +57,11 @@ internal sealed partial class TerminalPanel
 
     private void QuickMove(TerminalInventoryDrag.Source source)
     {
+        if (!CanMoveItem)
+        {
+            SetMessage(TransfersOffNote, warning: true);
+            return;
+        }
         if (source.Backpack is { } slot)
         {
             Deposit(slot, wholeStack: true, toEmpty: true);
@@ -87,6 +92,16 @@ internal sealed partial class TerminalPanel
     private void OpenSplit(TerminalInventoryDrag.Source source, BackpackRow? target = null, bool fromDrop = false)
     {
         _mouseDrag.Cancel();
+        if (source.Backpack is { } from && target is { } to)
+        {
+            OpenBagSplit(source, from, to);
+            return;
+        }
+        if (!CanMoveItem)
+        {
+            SetMessage(TransfersOffNote, warning: true);
+            return;
+        }
         int limit = SplitLimit(source.Stock?.Count ?? source.Backpack!.Value.Count, fromDrop);
         if (limit == 0)
         {
@@ -113,6 +128,34 @@ internal sealed partial class TerminalPanel
         _splitScreen?.Open();
     }
 
+    // Ctrl-drag within the backpack (0.8.2): how many of the stack go into an empty slot or onto the same item (as much as that
+    // stack has room for, when the reader knows its max stack); onto another item only the whole stack goes, swapped.
+    private void OpenBagSplit(TerminalInventoryDrag.Source source, BackpackRow from, BackpackRow to)
+    {
+        if (PlanBagMove(from, to, from.Count, out var refusal) is not { } whole)
+        {
+            if (refusal is not null) SetMessage(refusal, warning: true);
+            return;
+        }
+        if (whole.Kind == BagMoveKind.Swap)
+        {
+            // one item is its whole stack: it swaps; part of a larger stack cannot
+            if (from.Count == 1) MoveInBag(from, to, 1);
+            else SetMessage(WholeStackSwaps, warning: true);
+            return;
+        }
+        int limit = Math.Min(Math.Min(from.Count, LedgerItemRequest.MaxQuantity),
+            whole.Kind == BagMoveKind.Merge && StackLimitOf(from.Item) is { } most ? most - to.Count : int.MaxValue);
+        if (limit <= 1)
+        {
+            MoveInBag(from, to, Math.Max(1, limit));
+            return;
+        }
+        _split = new(source, to, limit, fromDrop: true);
+        if (_splitScreen is not null) _splitScreen.Title = "Move items";
+        _splitScreen?.Open();
+    }
+
     private void CloseSplit()
     {
         _split = null;
@@ -124,7 +167,8 @@ internal sealed partial class TerminalPanel
         lock (_gate)
         {
             if (_split is not { } split || _disposed || _screen?.IsOpen != true ||
-                !CanMoveItem || _readingNumber != split.Source.Reading ||
+                !(split.Source.Backpack is not null && split.Target is not null ? CanRearrange : CanMoveItem) ||
+                _readingNumber != split.Source.Reading ||
                 (split.Target is { } target && !_backpack!.Rows.Contains(target)))
             {
                 CloseSplit();
@@ -163,8 +207,8 @@ internal sealed partial class TerminalPanel
         float tx = x0 + side + k.U(22);
         var name = stock?.Name ?? BagLabel(bag!.Value);
         var nameH = k.LineHeight(GameTextStyle.UiSubsection) * k.TextGrow;
-        var where = stock is null ? "To bound storage"
-            : split.Target is { } target ? $"To backpack slot {SlotNumber(target)}"
+        var where = split.Target is { } target ? $"To backpack slot {SlotNumber(target)}"
+            : stock is null ? "To bound storage"
             : "To your backpack";
         var textTop = y + (side - nameH - k.LineHeight(GameTextStyle.UiControl, 21) * k.TextGrow) / 2;
         k.Text(tx, textTop, k.Fit(name, GameTextStyle.UiSubsection, 0, x1 - tx), GameTextStyle.UiSubsection, 0, UiToken.Ink);
@@ -220,8 +264,10 @@ internal sealed partial class TerminalPanel
         if (!go || !IsTopScreen(_splitScreen)) return;
         var amountToMove = SplitAmount(split.Amount, split.Limit);
         CloseSplit();
-        if (bag is { } slot)
-            Deposit(slot, exact: amountToMove);
+        if (bag is { } slot && split.Target is { } to)
+            MoveInBag(slot, to, amountToMove);
+        else if (bag is { } slot2)
+            Deposit(slot2, exact: amountToMove);
         else
             Withdraw(stock!, split.Target, exact: amountToMove);
     }

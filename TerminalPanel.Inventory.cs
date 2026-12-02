@@ -66,6 +66,7 @@ internal sealed partial class TerminalPanel
         _bagNames.Clear();
         _bagStackLimits.Clear();
         _selectedBag = null;
+        _carry = null;
         _inspectBag = false;
         _wholeStack = _searchKeys = _focusSearchKeys = false;
         _jumpTo = null;
@@ -115,6 +116,7 @@ internal sealed partial class TerminalPanel
                 _bagStackLimits[row.Item] = item.IsGear ? 1 : Math.Max(1, item.MaxStack);
         }
         if (_selectedBag is { } selected) _selectedBag = RefreshBagSelection(selected, snapshot.Rows);
+        if (_carry is { } carried) _carry = RefreshBagSelection(carried, snapshot.Rows);
     }
 
     internal static BackpackRow? RefreshBagSelection(BackpackRow selected, BackpackRow[] rows)
@@ -728,9 +730,11 @@ internal sealed partial class TerminalPanel
         if (!contents.Visible || _mouseDrag.Dragging is not { Backpack: { } slot } source) return;
         var target = TerminalInventoryDrag.Area.Of(contents);
         var over = _mouseDrag.IsOver(target);
-        DrawDragBorder(k, target, UiToken.Gold, over, UiLayer.Foreground);
+        DrawDragBorder(k, target, CanMoveItem ? UiToken.Gold : UiToken.Bad, over, UiLayer.Foreground);
         if (!_mouseDrag.TryDrop(target)) return;
-        if (source.Split) OpenSplit(source, fromDrop: true);
+        // a drag that only moves within the backpack (bound storage cannot take items now)
+        if (!CanMoveItem) SetMessage(TransfersOffNote, warning: true);
+        else if (source.Split) OpenSplit(source, fromDrop: true);
         else Deposit(slot, source.WholeStack);
     }
 
@@ -744,6 +748,8 @@ internal sealed partial class TerminalPanel
         {
             SelectBag(slot);
             UiGameLook.PlaySound(UiSound.Click);
+            // a controller's A picks the stack up, or puts a carried one down here (0.8.2)
+            if (k.NavVisible && HasTopScreen()) CarryOrPlace(slot);
         }
         if (rect.Focused)
         {
@@ -756,8 +762,8 @@ internal sealed partial class TerminalPanel
             }
         }
         if (!rect.Visible) return;
-        if ((rect.Focused || rect.Clicked || _mouseDrag.AwaitingModifiedClick) && CanMoveItem && CanDeposit(slot) &&
-            HasTopScreen() && _readingNumber is { } reading)
+        if ((rect.Focused || rect.Clicked || _mouseDrag.AwaitingModifiedClick) && (CanMoveItem || CanRearrange) &&
+            CanDeposit(slot) && HasTopScreen() && _readingNumber is { } reading)
             HandleInventoryGesture(ui, rect, new(reading, _wholeStack, null, slot));
 
         LedgerLook.Slot(k, x, y, x1, y1, rect.Hovered && _mouseDrag.Dragging is null, chosen);
@@ -790,7 +796,26 @@ internal sealed partial class TerminalPanel
                 if (_mouseDrag.TryDrop(target)) SetMessage("That backpack slot cannot take this item.", warning: true);
             }
         }
-        if ((rect.Hovered || rect.Focused && k.NavVisible) && _mouseDrag.Dragging is null)
+        // a backpack stack onto another backpack slot: moved, merged or swapped (0.8.2)
+        else if (_mouseDrag.Dragging is { Backpack: { } held } bagDrag && held.Slot != slot.Slot)
+        {
+            var target = TerminalInventoryDrag.Area.Of(rect).ClipTo(viewport);
+            // a Ctrl-drag asks for part of the stack: shown as part (only a whole stack swaps)
+            int count = bagDrag.Split ? Math.Max(1, held.Count - 1) : BagDragCount(held, bagDrag.Half);
+            DrawBagTarget(k, slot, held, count, target, _mouseDrag.IsOver(target), x, y1);
+            if (_mouseDrag.TryDrop(target))
+            {
+                if (bagDrag.Split) OpenSplit(bagDrag, slot, fromDrop: true);
+                else MoveInBag(held, slot, count);
+            }
+        }
+        // a stack a controller carries: dimmed where it is, and where it would go on the focused slot
+        if (_carry is { } carried)
+        {
+            if (carried.Slot == slot.Slot) DimLifted(k, x, y, x1, y1);
+            else if (rect.Focused) DrawBagTarget(k, slot, carried, carried.Count, new(x, y, x1, y1), over: true, x, y1);
+        }
+        if ((rect.Hovered || rect.Focused && k.NavVisible) && _mouseDrag.Dragging is null && _carry is null)
         {
             if (slot.Item.IsNone) k.Tip(x, y1 + k.U(4), $"Slot {index + 1}: Empty slot", viewport.WindowX + viewport.WindowWidth);
             else LedgerLook.ItemTip(k, SlotTip($"Slot {index + 1}", BagLabel(slot), slot.Face, slot.Count, slot.Flags, slot.Look),
@@ -837,7 +862,9 @@ internal sealed partial class TerminalPanel
                 float side = icon.Right - icon.Left, inset = side * 0.1f;
                 LedgerLook.Slot(k, icon.Left, icon.Top, icon.Right, icon.Bottom, hovered: true, chosen: true);
                 LedgerLook.Item(k, source.Face, icon.Left + inset, icon.Top + inset, side - 2 * inset);
-                if (source.AmountLabel is { } amount) LedgerLook.Label(k, icon.Right - k.U(3), icon.Bottom - k.U(3), amount);
+                // over a backpack slot it would go to: what that drop moves (0.8.2)
+                if ((_heldOver.Set ? _heldOver.Label : source.AmountLabel) is { } amount)
+                    LedgerLook.Label(k, icon.Right - k.U(3), icon.Bottom - k.U(3), amount);
             }
         }
         ui.EndChild();
@@ -950,6 +977,10 @@ internal sealed partial class TerminalPanel
         {
             y = k.Divider(bx0, bx1, y, "In your backpack");
             y = k.Pair(bx0, bx1, y, "Count", slot.Count.ToString("N0", CultureInfo.CurrentCulture));
+            // moving it within the backpack (0.8.2), or why the host cannot
+            if (!slot.Equipped)
+                y += k.U(6) + k.Paragraph(bx0, y + k.U(6), bx1 - bx0, MovesNote(_backpack?.Moves ?? BackpackMoveState.NeedsKiln) ??
+                    BagMovesHelp, GameTextStyle.UiSecondary, 18, UiToken.Muted, lineGap: 1.3f) + k.U(4);
         }
         var stock = _selected;
         bool here = stock is not null && CanWithdrawHere(slot, stock.Id);

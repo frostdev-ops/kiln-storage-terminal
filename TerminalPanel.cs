@@ -10,7 +10,8 @@ namespace KilnStorageTerminal;
 // shows what is picked; the window's foot has the ledger's last message and the hint bar. The state is as in 0.7; the host's
 // protocol is channel version "10" since 0.8.2 (rows carry the item's look: category, rarity, level; "9" in 0.8.1: a reading
 // can carry one chest's stacks, bindings carry nicknames). Since 0.8.2 the stored items show as tiles, icons or a list (each
-// player's choice, kept in the client config: views), and tips and the inspector read more like the game's item view.
+// player's choice, kept in the client config: views), tips and the inspector read more like the game's item view, and a
+// backpack stack moves, merges or swaps within the backpack (TerminalPanel.Backpack.cs).
 internal sealed partial class TerminalPanel(Func<LedgerRequest, bool> request, Func<LedgerRangeRequest, bool> requestRange,
     Func<LedgerItemRequest, bool> transfer, Func<bool> particlesVisible, Action toggleParticles, LedgerViewSettings? views = null)
     : IDisposable
@@ -27,8 +28,9 @@ internal sealed partial class TerminalPanel(Func<LedgerRequest, bool> request, F
     private uint _world;
     private uint _number;
     private long _sentAt;
-    // Nickname: a Rename's new name (empty: the chest's own name again).
-    private sealed record Pending(uint Number, LedgerAction? Action, LedgerItemAction? ItemAction = null, string? Nickname = null)
+    // Nickname: a Rename's new name (empty: the chest's own name again). Bag: a move within the backpack (0.8.2).
+    private sealed record Pending(uint Number, LedgerAction? Action, LedgerItemAction? ItemAction = null, string? Nickname = null,
+        BagMove? Bag = null)
     {
         internal bool IsTransfer => ItemAction is not null || Action is LedgerAction.TakeChest or LedgerAction.QuickStack;
         internal bool IsWithdrawal => ItemAction is LedgerItemAction.Withdraw or LedgerItemAction.TakeFromChest ||
@@ -160,14 +162,15 @@ internal sealed partial class TerminalPanel(Func<LedgerRequest, bool> request, F
         return true;
     }
 
-    /// <summary>Back steps out of the innermost view first: a question, a rename, the letter search, the chests in reach;
-    /// then the ledger closes.</summary>
-    private bool BackSteps => _confirm is not null || _renaming != Guid.Empty || _searchKeys || _showNearby;
+    /// <summary>Back steps out of the innermost view first: a carried backpack stack, a question, a rename, the letter search,
+    /// the chests in reach; then the ledger closes.</summary>
+    private bool BackSteps => _confirm is not null || _renaming != Guid.Empty || _searchKeys || _showNearby || _carry is not null;
 
     private void Back(UiDraw ui)
     {
         _mouseDrag.Cancel();
-        if (_confirm is not null) _confirm = null;
+        if (_carry is not null) StopCarry();
+        else if (_confirm is not null) _confirm = null;
         else if (_renaming != Guid.Empty) StopRename();
         else if (_searchKeys)
         {
@@ -232,10 +235,10 @@ internal sealed partial class TerminalPanel(Func<LedgerRequest, bool> request, F
         Dispatch(new(outgoing.Number, action, Nickname: action == LedgerAction.Rename ? nickname : null), () => request(outgoing));
     }
 
-    private void SendItem(LedgerItemRequest outgoing)
+    private void SendItem(LedgerItemRequest outgoing, BagMove? bag = null)
     {
         if (_splitScreen?.IsOpen == true) return;
-        Dispatch(new(outgoing.Number, null, outgoing.Action), () => transfer(outgoing));
+        Dispatch(new(outgoing.Number, null, outgoing.Action, Bag: bag), () => transfer(outgoing));
     }
 
     private void Dispatch(Pending command, Func<bool> transmit)
@@ -354,8 +357,11 @@ internal sealed partial class TerminalPanel(Func<LedgerRequest, bool> request, F
             }
 
             bool warn = snapshot.Status == StockStatus.NoMove;
+            var bagMessage = pending.Bag is { } bagMove ? BagMoveMessage(bagMove, snapshot.Status, snapshot.Moved) : default;
+            if (pending.Bag is not null) warn = bagMessage.Warn;
             var message = snapshot.Status switch
             {
+                _ when pending.Bag is not null => bagMessage.Text,
                 _ when pending.Action == LedgerAction.TakeBack => snapshot.Moved > 0
                     ? $"{snapshot.Moved:N0} {(snapshot.Moved == 1 ? "item" : "items")} returned from the ledger to your backpack."
                     : "Nothing was returned. Make room in your backpack and try again.",
@@ -378,7 +384,7 @@ internal sealed partial class TerminalPanel(Func<LedgerRequest, bool> request, F
             };
             SetMessage(message, warning: warn);
             if (pending.IsTransfer && _screen?.IsOpen != true && message.Length > 0)
-                Hud.Toast(message, snapshot.Moved > 0 ? ToastKind.Success : ToastKind.Info, 5);
+                Hud.Toast(message, warn ? ToastKind.Warning : snapshot.Moved > 0 ? ToastKind.Success : ToastKind.Info, 5);
 
             _ready = true;
             _canBind = snapshot.CanBind;
@@ -475,6 +481,7 @@ internal sealed partial class TerminalPanel(Func<LedgerRequest, bool> request, F
 
         var message = status switch
         {
+            StockStatus.BagMovesOff => MovesNote(BackpackMoveState.Off)!,
             StockStatus.MoveRefused => "The game refused that transfer. Refresh the ledger to check the current slots.",
             StockStatus.Busy => "Give the Flame a moment, then try again.",
             StockStatus.BackpackRoom => "That backpack slot can’t hold the chosen quantity.",
@@ -494,7 +501,7 @@ internal sealed partial class TerminalPanel(Func<LedgerRequest, bool> request, F
             StockStatus.PageSlot => "The ledger’s page slot is full or holds other items. Use Take back first.",
             _ => command.IsTransfer ? "Transfers are unavailable right now." : "The Flame could not complete that reading."
         };
-        SetMessage(moved > 0 ? $"{TransferMessage(command, moved)} {message}" : message, warning: true);
+        SetMessage(moved > 0 && command.Bag is null ? $"{TransferMessage(command, moved)} {message}" : message, warning: true);
         if (command.IsTransfer && _screen?.IsOpen != true) Hud.Toast(_message, ToastKind.Warning, 5);
     }
 
@@ -535,7 +542,9 @@ internal sealed partial class TerminalPanel(Func<LedgerRequest, bool> request, F
 
             var k = _kit.Begin(ui);
             var origin = ui.Cursor;
-            var reading = CanMoveItem && HasTopScreen() ? _readingNumber : null;
+            var reading = (CanMoveItem || CanRearrange) && HasTopScreen() ? _readingNumber : null;
+            _heldOver = default;
+            if (_tab != ItemsTab) _carry = null;  // a carried stack stays in the backpack's tab
             _mouseDrag.Update(ui.Pointer, ui.ButtonHeld(), reading, Math.Max(3, k.U(4)));
             DrawPage(ui, k);
             DrawMouseDragPreview(ui, k, origin);
@@ -638,10 +647,11 @@ internal sealed partial class TerminalPanel(Func<LedgerRequest, bool> request, F
 
     // ---- the window's foot: the ledger's message on the left, the hint bar on the right ----
 
-    // Chest: a bound chest's stacks are shown (0.8.1).
-    internal enum PageMode { Reading, Items, Letters, Chests, Nearby, Chest }
+    // Chest: a bound chest's stacks are shown (0.8.1). Carry: a controller carries a backpack stack (0.8.2).
+    internal enum PageMode { Reading, Items, Letters, Chests, Nearby, Chest, Carry }
 
-    private PageMode Mode => !_ready ? PageMode.Reading : _tab == ItemsTab ? (_searchKeys ? PageMode.Letters : PageMode.Items)
+    private PageMode Mode => !_ready ? PageMode.Reading
+        : _tab == ItemsTab ? (_searchKeys ? PageMode.Letters : _carry is not null ? PageMode.Carry : PageMode.Items)
         : _showNearby ? PageMode.Nearby
         : _renaming == Guid.Empty && ShownChest() is { TooLarge: false } ? PageMode.Chest : PageMode.Chests;
 
@@ -672,6 +682,7 @@ internal sealed partial class TerminalPanel(Func<LedgerRequest, bool> request, F
             ],
             (PageMode.Items, false, true) => [new(UiHintAction.Search, "Search"), back],
             (PageMode.Letters, _, _) => [new(UiHintAction.Confirm, "Add letter"), back],
+            (PageMode.Carry, _, _) => [new(UiHintAction.Confirm, "Put here"), new(UiHintAction.Back, pad ? "Let go" : "Close")],
             (PageMode.Chest, true, false) => [new(UiHintAction.Confirm, "Take one"), new(UiHintAction.Alt, "Take stack"), back],
             (PageMode.Chest, false, false) => [new(UiHintAction.Confirm, "Take one"), new(UiHintAction.Alt, "Take stack", "Shift"), back],
             (PageMode.Chest, _, true) => [new(UiHintAction.Alt, "Take stack", pad ? null : "Shift"), back],

@@ -7,8 +7,10 @@ internal sealed class TerminalInventoryDrag
 {
     internal enum Modifier { None, Shift, Ctrl }
 
+    /// <summary>What is held. <see cref="Half"/> (0.8.2): picked up with Shift, which within the backpack moves half the stack
+    /// (into bound storage, Shift moves the whole stack: <see cref="WholeStack"/>).</summary>
     internal readonly record struct Source(uint Reading, bool WholeStack, TerminalPanel.NamedStock? Stock, BackpackRow? Backpack,
-        bool Split = false)
+        bool Split = false, bool Half = false)
     {
         internal ItemId Item => Stock is { } stock ? new(stock.Id) : Backpack!.Value.Item;
         /// <summary>The item to draw: what the game shows for <see cref="Item"/>.</summary>
@@ -95,7 +97,8 @@ internal sealed class TerminalInventoryDrag
         _source = source with
         {
             WholeStack = source.WholeStack || modifier == Modifier.Shift,
-            Split = modifier == Modifier.Ctrl
+            Split = modifier == Modifier.Ctrl,
+            Half = modifier == Modifier.Shift
         };
     }
 

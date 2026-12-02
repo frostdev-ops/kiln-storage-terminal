@@ -90,7 +90,11 @@ internal enum StockStatus : byte
     // Unbind all (0.6.0): every binding removed (Bound = chests, Moved = pages returned, Skipped = pages left as spares).
     UnboundAll,
     // A bound chest's nickname written (0.8.1).
-    Renamed
+    Renamed,
+    // A move within the reader's backpack (0.8.2), each with a fresh reading but BagMovesOff: moved, merged or swapped; merged
+    // in part (the stack there filled up); no room (that stack is full, or part of a stack onto another item); a slot no longer
+    // holds what the reader saw; the game refused (an equipped or selected slot); moves within the backpack are off.
+    BagMoved, BagPartial, BagNoRoom, BagChanged, BagRefused, BagMovesOff
 }
 
 /// <summary>What a slot's item is beyond its id and count (0.8.1). <see cref="Single"/>: one piece with an item entity of its
@@ -324,7 +328,8 @@ internal sealed record StockSnapshot(uint Number, StockStatus Status, StockRow[]
 
     /// <summary>Statuses whose reply carries the ledger's contents.</summary>
     internal static bool HasRows(StockStatus status) => status is StockStatus.Ready or StockStatus.Unbound or
-        StockStatus.Moved or StockStatus.NoMove or StockStatus.UnboundAll or StockStatus.Renamed;
+        StockStatus.Moved or StockStatus.NoMove or StockStatus.UnboundAll or StockStatus.Renamed or StockStatus.BagMoved or
+        StockStatus.BagPartial or StockStatus.BagNoRoom or StockStatus.BagChanged or StockStatus.BagRefused;
 
     private static ushort Clamp(int count) => (ushort)Math.Clamp(count, 0, ushort.MaxValue);
 

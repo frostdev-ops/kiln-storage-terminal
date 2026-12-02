@@ -33,7 +33,7 @@ internal sealed partial class LedgerCirculation
                 ValidateReader(sender, visit, out _, out _, out _) != StockStatus.Ready ||
                 BackpackSlots(sender) is not { } slots) return empty;
             var rows = slots.Select(slot => BackpackRow.Of(slot, LedgerItemFaces.Shown, ItemLook.Catalog)).ToArray();
-            var response = new BackpackSnapshot(stock.Number, CheckedTransfers.Available, rows);
+            var response = new BackpackSnapshot(stock.Number, CheckedTransfers.Available, rows) { Moves = BackpackMoves.State };
             return response.Split(byteLimit);
         }
         catch (KilnUnavailableException) { return empty; }
@@ -178,6 +178,67 @@ internal sealed partial class LedgerCirculation
         });
     }
 
+    // A move within the reader's own backpack (0.8.2): the stack the reader saw onto the slot the reader saw, moved, merged or
+    // swapped by the game's own slot transfer (Kiln's Items.MoveWithin), then a fresh reading so the reader sees the result.
+    // The caller checked the request, the visit and the reader (AccessInventories); this checks both slots, and the reader
+    // again after the move.
+    private async Task<StockSnapshot> Rearrange(EntityId sender, Visit visit, LedgerItemRequest req, int byteLimit)
+    {
+        if (!BackpackMoves.Available) return StockSnapshot.Notice(req.Number, StockStatus.BagMovesOff);
+        int moved = 0;
+        var outcome = StockStatus.BagChanged;
+        if (BackpackSlots(sender) is { } bag && Array.Find(bag, s => s.Slot == req.BackpackSlot) is { } from &&
+            Array.Find(bag, s => s.Slot == req.ToSlot) is { } to)
+        {
+            outcome = RearrangeCheck(req, from, to);
+            if (outcome == StockStatus.Ready)
+            {
+                var result = await BackpackMoves.Move(sender, from, to, req.Quantity);
+                moved = Math.Max(0, result.Done);
+                outcome = BagOutcome(result);
+            }
+        }
+        var status = ValidateReader(sender, visit, out var ledger, out var home, out bool canBind);
+        if (status != StockStatus.Ready) return StockSnapshot.Notice(req.Number, status) with { Moved = moved };
+        if (outcome == StockStatus.BagMovesOff) return StockSnapshot.Notice(req.Number, outcome) with { Moved = moved };
+        var links = ReadBindings(ledger);
+        return Snapshot(req.Number, byteLimit, home.Id, links, canBind, outcome, LedgerReach.Read(ledger.Position, home))
+            with { Moved = moved, Pages = canBind ? CountPages(sender, ledger, links) : default };
+    }
+
+    /// <summary>Whether a move within the backpack may go to Kiln: <see cref="StockStatus.Ready"/>, else why not. Equipped
+    /// slots stay (the backpack's slots list them since 0.8.1); both slots must hold what the reader saw (a stack its item and
+    /// count, gear its piece and stamp, an empty slot nothing: the game's empty slots that keep an old item id are empty, and
+    /// Kiln refuses the ones the game's selection still names); part of a stack goes only into an empty slot or onto the same
+    /// item, as in the game.</summary>
+    internal static StockStatus RearrangeCheck(LedgerItemRequest req, InventorySlot from, InventorySlot to)
+    {
+        if (req.Action != LedgerItemAction.Rearrange || from.Slot != req.BackpackSlot || to.Slot != req.ToSlot ||
+            from.Category != InventoryCategory.Generic || to.Category != InventoryCategory.Generic) return StockStatus.BagRefused;
+        if (from.IsEquipped || to.IsEquipped) return StockStatus.BagRefused;
+        if (from.IsEmpty || from.Count <= 0 || from.Item != req.Item || from.Count != req.SeenCount ||
+            from.ItemEntity != req.ItemEntity || from.Ref.Entity.Serial != req.Stamp) return StockStatus.BagChanged;
+        bool empty = to.IsEmpty || to.Count <= 0;
+        if (req.ToItem.IsNone ? !empty
+            : empty || to.Item != req.ToItem || to.Count != req.ToCount || to.ItemEntity != req.ToEntity ||
+              to.Ref.Entity.Serial != req.ToStamp) return StockStatus.BagChanged;
+        if (!Movable(from) || !empty && !Movable(to)) return StockStatus.BagRefused;
+        bool merge = !empty && to.Item == from.Item && from.ItemEntity.IsNone && to.ItemEntity.IsNone && !from.IsGear && !to.IsGear;
+        if (req.Quantity < from.Count && !empty && !merge) return StockStatus.BagNoRoom;
+        return StockStatus.Ready;
+    }
+
+    /// <summary>A move within the backpack's result, as the reader is told it.</summary>
+    internal static StockStatus BagOutcome(MoveResult result) => result.Status switch
+    {
+        ItemsStatus.Done => StockStatus.BagMoved,
+        ItemsStatus.Partial => result.Done > 0 ? StockStatus.BagPartial : StockStatus.BagNoRoom,
+        ItemsStatus.NoRoom => StockStatus.BagNoRoom,
+        ItemsStatus.SlotChanged => StockStatus.BagChanged,
+        ItemsStatus.Unavailable or ItemsStatus.Dropped => StockStatus.BagMovesOff,
+        _ => StockStatus.BagRefused
+    };
+
     internal async Task<StockSnapshot> TransferItem(EntityId sender, LedgerItemRequest req, int byteLimit)
     {
         int moved = 0;
@@ -195,6 +256,7 @@ internal sealed partial class LedgerCirculation
         {
             var status = ValidateReader(sender, visit, out var ledger, out var home, out bool canBind);
             if (status != StockStatus.Ready) return Notice(status);
+            if (req.Action == LedgerItemAction.Rearrange) return await Rearrange(sender, visit, req, byteLimit);
             if (!CheckedTransfers.Available) return Notice(StockStatus.Unavailable);
             if (Items.Get(req.Item) is not { } item) return Notice(StockStatus.MoveRefused);
             int stackSize = item.IsGear ? 1 : Math.Max(1, item.MaxStack);
