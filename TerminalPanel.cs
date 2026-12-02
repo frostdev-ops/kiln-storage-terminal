@@ -285,15 +285,24 @@ internal sealed partial class TerminalPanel(Func<LedgerRequest, bool> request, F
     public void Receive(StockSnapshot snapshot)
     {
         bool hasStock = StockSnapshot.HasRows(snapshot.Status) || snapshot.Status == StockStatus.TooLarge;
-        NamedStock[]? named = null;
+        NamedStock[]? named = null, shown = null;
+        string filter = "";
+        int sort = SortByName;
+        long total = 0;
         if (hasStock)
         {
             lock (_gate)
+            {
                 if (!IsCurrentReading(snapshot.Number)) return;
+                (filter, sort) = (_filter, _sort);
+            }
 
-            // Name resolution and sorting can touch all 4,096 rows. Keep the draw lock free until ready to apply.
+            // Name resolution and sorting can touch all 4,096 rows. Keep the draw lock free until ready to apply: the view in
+            // the search and order of now too (made again under the lock only if the player changed them meanwhile).
             named = snapshot.Rows.Select(row => new NamedStock(ItemName(row.Face), row.Item.Value, row.Count, row.Shown.Value))
                 .OrderBy(row => row.Name, StringComparer.CurrentCultureIgnoreCase).ThenBy(row => row.Id).ToArray();
+            shown = View(named, filter, sort);
+            foreach (var row in named) total += row.Count;
         }
 
         lock (_gate)
@@ -312,6 +321,8 @@ internal sealed partial class TerminalPanel(Func<LedgerRequest, bool> request, F
                 _chosenNearby = default;
                 _relays = snapshot.Relays;
                 _tab = ChestsTab;
+                // the Items tab's letter search closes with it (Back would otherwise step out of the hidden view first)
+                _searchKeys = _focusSearchKeys = false;
                 _focusChestRow = true;
                 _chestRows.ScrollToTop();
                 return;
@@ -358,8 +369,8 @@ internal sealed partial class TerminalPanel(Func<LedgerRequest, bool> request, F
             _relays = snapshot.Relays;
             _bindings = snapshot.Bindings;
             _items = named;
-            _total = named.Sum(row => row.Count);
-            _filtered = View(_items, _filter, _sort);
+            _total = total;
+            _filtered = shown is not null && filter == _filter && sort == _sort ? shown : View(_items, _filter, _sort);
             _stockScroll.ContentsChanged();
             if (_selected is { Id: var selected }) _selected = Array.Find(_filtered, row => row.Id == selected);
             if (_searchKeys) BuildLetters();
