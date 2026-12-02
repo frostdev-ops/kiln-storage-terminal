@@ -5,10 +5,28 @@ namespace KilnStorageTerminal;
 
 // The Chests tab: the ledger's network as Kiln's list rows (the ledger's own row first, then each bound chest with its
 // state in words), its inspector (the network: chests, reach, relays, the range guides, the motes, Ledger Pages, Unbind
-// all; a chest: its state, Quick stack, Take all, Unbind), and Find chests' list of unbound chests in reach.
+// all; a chest: its stacks with a take per stack (0.8.1), its state, its nickname, Quick stack, Take all, Unbind), and Find
+// chests' list of unbound chests in reach.
 internal sealed partial class TerminalPanel
 {
     private readonly UiScrollList _chestRows = new() { Selected = 0 };
+    // A picked chest's stacks (0.8.1): those of the last reading (none when it carried none), the chest the last reading
+    // asked them for (a reading that came back without them is not asked again until the pick or the tab changes), when that
+    // reading went out and when the pick last changed.
+    private ChestContents? _chestView;
+    private Guid _viewAsked;
+    private long _lastReadAt;
+    private long _chosenAt;
+    // The host answers one reading per 350 ms; a chest's own reading waits longer than that after the last one, and for
+    // the pick to settle (the d-pad passes rows on its way).
+    internal const long ChestReadGapMs = 450, ChestReadSettleMs = 200;
+    // Rename (0.8.1): the bound chest whose ledger nickname is being edited (none: no edit), the text box's text, and when
+    // the text box last took Esc / B (that press is not a second Back).
+    private Guid _renaming;
+    private string _nickname = "";
+    private bool _focusRename;
+    private long _renameCancelledAt = long.MinValue / 2;
+    private const long RenameCancelGraceMs = 300;
     // The rows before the chests: the ledger's network, then its range (reach, relays, the range guides, the motes).
     private const int OwnRows = 2;
     internal static readonly Guid RangeRow = new("f1a3e000-0000-4000-8000-00000000a11e");
@@ -34,11 +52,118 @@ internal sealed partial class TerminalPanel
         _focusConfirm = false;
     }
 
-    /// <summary>The bound chests whose names match the search (all of them for none).</summary>
+    /// <summary>The bound chests whose own name or ledger nickname matches the search (all of them for none).</summary>
     internal static BindingRow[] ChestRows(BindingRow[] all, string filter)
     {
         var term = filter.Trim();
-        return term.Length == 0 ? all : Array.FindAll(all, row => row.Name.Contains(term, StringComparison.CurrentCultureIgnoreCase));
+        return term.Length == 0 ? all : Array.FindAll(all, row =>
+            (row.Name ?? "").Contains(term, StringComparison.CurrentCultureIgnoreCase) ||
+            (row.Nickname ?? "").Contains(term, StringComparison.CurrentCultureIgnoreCase));
+    }
+
+    /// <summary>A bound chest's second line in the list: its binding, after the chest's own name when it has a nickname.</summary>
+    internal static string ChestSubtitle(BindingRow chest)
+    {
+        var line = chest.Missing ? "Picked up or destroyed" : chest.Paid ? "One Ledger Page" : "Bound before Ledger Pages";
+        return chest.Nicknamed && !string.IsNullOrEmpty(chest.Name) ? $"{chest.Name} · {line}" : line;
+    }
+
+    /// <summary>One stack of a picked chest as its view shows it: its name and count, made with the reading (off the draw
+    /// lock), not in every frame.</summary>
+    internal sealed record ChestCell(ChestSlotRow Row, string Name)
+    {
+        internal string CountText { get; } = Row.Count.ToString("N0", CultureInfo.CurrentCulture);
+        internal string Tip => $"{Name} · {CountText}";
+    }
+
+    /// <summary>A picked chest's stacks (0.8.1), from the reading <paramref name="Reading"/>: one cell per slot of the chest in
+    /// its order (null: empty; none at all when they did not fit the host's message size, <paramref name="TooLarge"/>).</summary>
+    internal sealed record ChestContents(Guid Binding, uint Reading, int Slots, ChestCell?[] Cells, int Filled, bool TooLarge)
+    {
+        internal static ChestContents Of(ChestView view, uint reading, Func<ItemId, string>? name = null)
+        {
+            var cells = new ChestCell?[view.TooLarge ? 0 : view.Slots];
+            foreach (var row in view.Rows)
+                if (row.Position < cells.Length) cells[row.Position] = new(row, (name ?? ItemName)(row.Face));
+            return new(view.Binding, reading, view.Slots, cells, view.Rows.Length, view.TooLarge);
+        }
+    }
+
+    /// <summary>Whether the Chests tab should read the picked chest's stacks now: a chest in reach is picked
+    /// (<paramref name="chosen"/>), the last reading carried no stacks for it (<paramref name="shown"/>) and did not ask for
+    /// them (<paramref name="asked"/>: a reading that came back without them is not repeated), the ledger is idle, the host's
+    /// reading limit has passed since the last reading and the pick has settled.</summary>
+    internal static bool ChestReadDue(Guid chosen, Guid shown, Guid asked, bool idle, long now, long lastRead, long chosenAt) =>
+        chosen != Guid.Empty && shown != chosen && asked != chosen && idle &&
+        now - lastRead >= ChestReadGapMs && now - chosenAt >= ChestReadSettleMs;
+
+    /// <summary>The bound chest whose stacks a reading asks for: the one picked on the Chests tab, while it is in reach.</summary>
+    private Guid ViewedChest() =>
+        _tab == ChestsTab && !_showNearby && _chosenChest != Guid.Empty && _chosenChest != RangeRow &&
+        Array.Exists(_bindings, row => row.Id == _chosenChest && row.Present) ? _chosenChest : Guid.Empty;
+
+    /// <summary>The picked chest's stacks, when the last reading carried them for it and the Chests tab shows it.</summary>
+    private ChestContents? ShownChest() =>
+        _tab == ChestsTab && !_showNearby && _chestView is { } view && view.Binding == _chosenChest ? view : null;
+
+    private void AutoReadChest()
+    {
+        if (ChestReadDue(ViewedChest(), _chestView?.Binding ?? Guid.Empty, _viewAsked,
+                _ready && _pending is null && !_stale && _confirm is null && _splitScreen?.IsOpen != true && HasTopScreen(),
+                Environment.TickCount64, _lastReadAt, _chosenAt))
+            Send(LedgerAction.Read);
+    }
+
+    private void Choose(Guid chest)
+    {
+        _chosenChest = chest;
+        _confirm = null;
+        _chosenAt = Environment.TickCount64;
+        _viewAsked = Guid.Empty;
+        if (_renaming != chest) StopRename();
+    }
+
+    // A take from a picked chest's stack: the reading it shows is the current one and nothing else is on its way.
+    private bool CanTakeFromChest(ChestContents view) =>
+        _ready && !_stale && _pending is null && view.Reading == _readingNumber && BagMatchesReading &&
+        _backpack!.TransfersAvailable && _splitScreen?.IsOpen != true;
+
+    private void TakeFromChest(ChestContents view, ChestCell cell, bool stack)
+    {
+        if (!CanTakeFromChest(view)) return;
+        UiGameLook.PlaySound(UiSound.Click);
+        SendItem(new(++_number, LedgerItemAction.TakeFromChest, _ledger, cell.Row.Item, stack ? 0 : 1,
+            SeenCount: cell.Row.Count, Binding: view.Binding, ChestSlot: cell.Row.Slot));
+    }
+
+    private void StartRename(BindingRow chest)
+    {
+        _renaming = chest.Id;
+        _nickname = chest.Nickname ?? "";
+        _focusRename = true;
+        _confirm = null;
+    }
+
+    private void StopRename()
+    {
+        _renaming = Guid.Empty;
+        _nickname = "";
+        _focusRename = false;
+    }
+
+    private void SaveRename(BindingRow chest)
+    {
+        if (LedgerNames.Nickname(_nickname) is not { } nickname)
+        {
+            SetMessage("That name can’t be kept: it is too long or holds a control character.", warning: true);
+            return;
+        }
+        if (nickname == (chest.Nickname ?? ""))
+        {
+            StopRename();
+            return;
+        }
+        Send(LedgerAction.Rename, binding: chest.Id, nickname: nickname);
     }
 
     internal static NearbyRow[] NearbyRows(NearbyRow[] all, string filter)
@@ -72,7 +197,7 @@ internal sealed partial class TerminalPanel
         // the picked row from the binding it shows (rows move when a reading changes them)
         int picked = _chosenChest == Guid.Empty ? 0 : _chosenChest == RangeRow ? 1
             : Array.FindIndex(rows, row => row.Id == _chosenChest) is var at and >= 0 ? at + OwnRows : 0;
-        if (picked == 0) _chosenChest = Guid.Empty;
+        if (picked == 0 && _chosenChest != Guid.Empty) Choose(Guid.Empty);
         _chestRows.Selected = picked;
         k.At(list.X, list.Y);
         if (ui.BeginChild("##ledger.chests", list.Width, list.Height, UiChildFlags.NavFlattened,
@@ -94,14 +219,11 @@ internal sealed partial class TerminalPanel
         ui.EndChild();
         var sel = _chestRows.Selected;
         var chosen = sel == 1 ? RangeRow : sel < OwnRows || sel - OwnRows >= rows.Length ? Guid.Empty : rows[sel - OwnRows].Id;
-        if (chosen != _chosenChest)
-        {
-            _chosenChest = chosen;
-            _confirm = null;
-        }
+        if (chosen != _chosenChest) Choose(chosen);
 
         var mid = k.BookFoot(foot, $"{Plural(_bindings.Length, "binding", "bindings")} of {_limit:N0}");
         RefreshButton(k, foot, mid);
+        AutoReadChest();
     }
 
     private bool FindChestsReady => _canBind && _pending is null && !_stale && _bindings.Length < _limit;
@@ -127,8 +249,7 @@ internal sealed partial class TerminalPanel
         var (words, tone) = ChestState(chest);
         return new UiRowContent
         {
-            Title = chest.Name,
-            Subtitle = chest.Missing ? "Picked up or destroyed" : chest.Paid ? "One Ledger Page" : "Bound before Ledger Pages",
+            Title = chest.Shown, Subtitle = ChestSubtitle(chest),
             Badge = words, Tone = tone, Icon = UiGameLook.ArtAt(LedgerLook.ChestIcon)?.Image
         };
     }
@@ -136,7 +257,8 @@ internal sealed partial class TerminalPanel
     private void ChestSearch(UiDraw ui, UiKit k, UiRect s)
     {
         ui.PlaceNextWidget(s.X, s.Y, s.X + s.Width, s.Y + s.Height);
-        if (ui.SearchField("##ledger.chests.search", ref _chestFilter, "Search chests by name", new UiWidgetOptions { NoFindKeys = true }))
+        if (ui.SearchField("##ledger.chests.search", ref _chestFilter, _showNearby ? "Search chests by name" : "Search chests by name or nickname",
+                new UiWidgetOptions { NoFindKeys = true }))
             _chestRows.ScrollToTop();
     }
 
@@ -313,21 +435,25 @@ internal sealed partial class TerminalPanel
     private void BoundChestInspector(UiDraw ui, UiKit k, UiRect info, BindingRow chest)
     {
         float x0 = info.X + k.U(35), x1 = info.X + info.Width - k.U(35);
-        var top = k.InspectorTop(info, LedgerLook.ChestIcon, "Bound chest", chest.Name);
+        var top = k.InspectorTop(info, LedgerLook.ChestIcon, "Bound chest", chest.Shown);
         var bottom = k.InspectorFootBottom(info);
         var bh = k.U(k.Tokens.Metric(UiMetric.ButtonHeight));
         bool actionable = _pending is null && !_stale;
         var asking = _confirm is { } c && c.Chest == chest.Id ? c.Action : (LedgerAction?)null;
         var (words, tone) = ChestState(chest);
+        if (_renaming == chest.Id && (!_canBind || asking is not null)) StopRename();
         var (bx0, bx1, y) = LedgerLook.BeginBody(k, "##ledger.chest", x0, x1, top, bottom - bh - k.U(16));
         y += k.Paragraph(bx0, y, bx1 - bx0, chest.Missing
                 ? "It was picked up or destroyed. Unbind it to get its Ledger Page back."
                 : chest.Present ? "In reach: its items are part of the ledger’s stock."
                 : "Out of the ledger’s reach. Reconnect a Flame Relay path to read it again, or unbind it.",
             GameTextStyle.UiBody, 24, UiToken.Sub, lineGap: 1.36f) + k.U(UiKit.SectionGapUnits);
+        y = DrawChestContents(ui, k, bx0, bx1, y, chest, info.X + info.Width) + k.U(UiKit.SectionGapUnits);
         y = k.Divider(bx0, bx1, y, "Binding");
         y = k.Pair(bx0, bx1, y, "State", words, tone switch { UiTone.Ok => UiToken.Ok, UiTone.Warn => UiToken.Warn, _ => UiToken.Bad });
         y = k.Pair(bx0, bx1, y, "Ledger Page", chest.Paid ? "Kept in the ledger" : "Bound before Ledger Pages");
+        // a nickname is the ledger's own: the chest keeps its name in the game
+        if (chest.Nicknamed && !string.IsNullOrEmpty(chest.Name)) y = k.Pair(bx0, bx1, y, "Name in the game", chest.Name);
         if (asking is { } action)
         {
             bool taking = action == LedgerAction.TakeChest;
@@ -336,9 +462,13 @@ internal sealed partial class TerminalPanel
                     : "Remove this binding? It was free, so no page returns.",
                 GameTextStyle.UiBody, 21, UiToken.Warn);
         }
+        else if (_canBind && _renaming == chest.Id) y = DrawRename(ui, k, bx0, bx1, y + k.U(16), chest, actionable);
         else if (_canBind)
         {
-            if (LedgerLook.BodyButton(k, bx0, bx1, y + k.U(16), "Unbind##ledger.unbind", UiButtonKind.DestructivePlain, actionable, out var b))
+            if (LedgerLook.BodyButton(k, bx0, bx1, y + k.U(16), "Rename##ledger.rename", UiButtonKind.Secondary, actionable, out var r))
+                StartRename(chest);
+            _ = ui.InfoTip("Give this chest a name of its own in the ledger. The chest keeps its name in the game.");
+            if (LedgerLook.BodyButton(k, bx0, bx1, r + k.U(10), "Unbind##ledger.unbind", UiButtonKind.DestructivePlain, actionable, out var b))
             {
                 _confirm = (chest.Id, LedgerAction.Unbind);
                 _focusConfirm = true;
@@ -380,6 +510,101 @@ internal sealed partial class TerminalPanel
             _focusConfirm = true;
         }
         _ = ui.InfoTip("Move everything that fits from this chest to your backpack. It asks first.");
+    }
+
+    // The chest's stacks (0.8.1): its slots in the game's order, empty ones too, as the backpack's slots are drawn. A click
+    // (A, Enter) takes one item to the backpack, Shift-click or the left face button the whole stack. Answers the bottom.
+    private float DrawChestContents(UiDraw ui, UiKit k, float x0, float x1, float y, BindingRow chest, float right)
+    {
+        float Note(float top, string text, UiToken ink) =>
+            top + k.Paragraph(x0, top, x1 - x0, text, GameTextStyle.UiBody, 21, ink, lineGap: 1.3f);
+
+        if (!chest.Present)
+            return Note(k.Divider(x0, x1, y, "Contents"), chest.Missing ? "The chest is gone, so the ledger can’t read it."
+                : "Out of reach: the ledger can’t read this chest.", UiToken.Sub);
+        if (ShownChest() is not { } view)
+        {
+            var waiting = _stale ? "Refresh the ledger to read this chest."
+                : _pending is not null || _viewAsked != chest.Id ? "Reading the chest…"
+                : "The ledger couldn’t read this chest. Refresh to try again.";
+            return Note(k.Divider(x0, x1, y, "Contents"), waiting, UiToken.Sub);
+        }
+        if (view.TooLarge)
+            return Note(k.Divider(x0, x1, y, "Contents", Plural(view.Slots, "slot", "slots")),
+                "This chest holds more stacks than one reading can carry on this host. Open the chest in the game to see them.",
+                UiToken.Warn);
+
+        y = k.Divider(x0, x1, y, "Contents", view.Filled == 0 ? $"Empty · {Plural(view.Slots, "slot", "slots")}"
+            : $"{view.Filled:N0} of {Plural(view.Slots, "slot", "slots")}");
+        var grid = BagGrid(k, x1 - x0);
+        bool can = CanTakeFromChest(view) && HasTopScreen();
+        for (int i = 0; i < view.Cells.Length; i++)
+            DrawChestSlot(ui, k, view, view.Cells[i], i, x0 + i % grid.Columns * (grid.CellW + grid.Gap), y + i / grid.Columns * grid.Pitch,
+                grid.CellW, can, right);
+        y += grid.Height(grid.Rows(view.Cells.Length)) + k.U(10);
+        if (_backpack is { TransfersAvailable: false } && BagMatchesReading)
+            return Note(y, "Transfers are not available on this host right now.", UiToken.Warn);
+        if (_stale) return Note(y, "Refresh the ledger to take from this chest.", UiToken.Warn);
+        var pad = UiWidgets.Input.Device == UiInputDevice.Gamepad;
+        return y + k.Paragraph(x0, y, x1 - x0, pad ? "A takes one item to your backpack, the left face button the whole stack."
+                : "Click a stack to take one item to your backpack, Shift-click to take the whole stack.",
+            GameTextStyle.UiSecondary, 18, UiToken.Muted, lineGap: 1.3f);
+    }
+
+    private void DrawChestSlot(UiDraw ui, UiKit k, ChestContents view, ChestCell? cell, int index, float x, float y, float side,
+        bool can, float right)
+    {
+        float x1 = x + side, y1 = y + side;
+        using var id = ui.Id($"chest-slot-{index}");
+        var (clicked, rect) = k.Hit("##chest-slot", x, y, x1, y1);
+        if (rect.Focused && HasTopScreen() && ui.KeyPressed(UiKey.GamepadX, claim: true))
+        {
+            if (cell is not null && can) TakeFromChest(view, cell, stack: true);
+        }
+        else if (clicked && cell is not null && can) TakeFromChest(view, cell, stack: (ui.HeldMods & KeyMods.Shift) != 0);
+        if (!rect.Visible) return;
+        LedgerLook.Slot(k, x, y, x1, y1, rect.Hovered);
+        if (cell is not null)
+        {
+            var inset = side * 0.1f;
+            LedgerLook.Item(k, cell.Row.Face, x + inset, y + inset, side - 2 * inset);
+            LedgerLook.Count(k, x1 - k.U(3), y1 - k.U(3), side - k.U(8), cell.Row.Count);
+        }
+        if (rect.Focused) k.Focus(x, y, x1, y1);
+        if (cell is not null && (rect.Hovered || rect.Focused && k.NavVisible)) k.Tip(x, y1 + k.U(4), cell.Tip, right);
+    }
+
+    // Rename (0.8.1): the nickname's text box with the chest's own name as its placeholder, Save and Cancel. Enter saves,
+    // Esc or B cancels; an empty name shows the chest's own name again. Answers the bottom.
+    private float DrawRename(UiDraw ui, UiKit k, float x0, float x1, float y, BindingRow chest, bool actionable)
+    {
+        var ch = k.U(k.Tokens.Metric(UiMetric.ControlHeight));
+        var bh = k.U(k.Tokens.Metric(UiMetric.ButtonHeight));
+        ui.PlaceNextWidget(x0, y, x1, y + ch);
+        if (_focusRename && HasTopScreen())
+        {
+            ui.FocusKeyboardHere();
+            _focusRename = false;
+        }
+        ui.TextBox("##ledger.nickname", ref _nickname, chest.Name ?? "", LedgerNames.MaxNicknameBytes);
+        var box = ui.LastWidget;
+        if (box.Cancelled)
+        {
+            StopRename();
+            _renameCancelledAt = Environment.TickCount64;
+            return Math.Max(box.MaxY, y + ch);
+        }
+        bool save = box.Submitted;
+        y = Math.Max(box.MaxY, y + ch) + k.U(8);
+        y += k.Paragraph(x0, y, x1 - x0, "Only the ledger shows this name; the chest keeps its own in the game. Leave it empty to show the chest’s own name.",
+            GameTextStyle.UiSecondary, 18, UiToken.Muted, lineGap: 1.3f) + k.U(12);
+        var (a0, a1, b0, b1) = LedgerLook.TwoButtons(k, x0, x1, "Save", "Cancel");
+        ui.PlaceNextWidget(a0, y, a1, y + bh);
+        save |= ui.ActionButton("Save##ledger.rename.save", UiButtonKind.Primary, new UiWidgetOptions { Disabled = !actionable });
+        ui.PlaceNextWidget(b0, y, b1, y + bh);
+        if (ui.ActionButton("Cancel##ledger.rename.cancel", UiButtonKind.Secondary)) StopRename();
+        else if (save && actionable) SaveRename(chest);
+        return y + bh;
     }
 
     // Find chests: the overview row (Bind all) or one unbound chest (Bind chest).

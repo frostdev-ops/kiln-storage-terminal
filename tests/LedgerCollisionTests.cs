@@ -50,7 +50,7 @@ public sealed class LedgerCollisionTests
     public void ReleaseManifestComesFromThePublishedSdkAndKeepsTheRuntimeFloor()
     {
         var manifest = JsonNode.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "KilnStorageTerminal.kiln.mod.json")))!;
-        Assert.Equal("0.8.0", (string?)manifest["version"]);
+        Assert.Equal("0.8.1", (string?)manifest["version"]);
         Assert.Equal("0.2.37", (string?)manifest["apiVersion"]);
         Assert.Equal(">=0.2.0-dev.32.9", (string?)manifest["dependencies"]!["kiln"]);
         Assert.StartsWith("0.2.0-dev.32.9+", (string?)manifest["kilnBuild"]!["version"]);

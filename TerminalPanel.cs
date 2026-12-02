@@ -5,8 +5,9 @@ namespace KilnStorageTerminal;
 // The ledger's screen (0.8.0): Kiln's game look and its UI kit (UiKit, mod API 0.2.37). A framed Ui.Screen holds the list
 // "book" beside the framed inspector, as Kiln's own pages: the book's Items tab is the stock of the bound chests over the
 // backpack (drag and drop between them through Kiln's checked moves), its Chests tab the ledger's network (bound chests,
-// relays, Ledger Pages, the range guides); the inspector shows what is picked; the window's foot has the ledger's last
-// message and the hint bar. The state and the host's protocol are as in 0.7.
+// relays, Ledger Pages, the range guides; since 0.8.1 a picked chest's own stacks and its ledger nickname); the inspector
+// shows what is picked; the window's foot has the ledger's last message and the hint bar. The state is as in 0.7; the host's
+// protocol is channel version "9" since 0.8.1 (a reading can carry one chest's stacks, bindings carry nicknames).
 internal sealed partial class TerminalPanel(Func<LedgerRequest, bool> request, Func<LedgerRangeRequest, bool> requestRange,
     Func<LedgerItemRequest, bool> transfer, Func<bool> particlesVisible, Action toggleParticles) : IDisposable
 {
@@ -22,10 +23,12 @@ internal sealed partial class TerminalPanel(Func<LedgerRequest, bool> request, F
     private uint _world;
     private uint _number;
     private long _sentAt;
-    private sealed record Pending(uint Number, LedgerAction? Action, LedgerItemAction? ItemAction = null)
+    // Nickname: a Rename's new name (empty: the chest's own name again).
+    private sealed record Pending(uint Number, LedgerAction? Action, LedgerItemAction? ItemAction = null, string? Nickname = null)
     {
         internal bool IsTransfer => ItemAction is not null || Action is LedgerAction.TakeChest or LedgerAction.QuickStack;
-        internal bool IsWithdrawal => ItemAction == LedgerItemAction.Withdraw || Action is LedgerAction.TakeChest or LedgerAction.TakeBack;
+        internal bool IsWithdrawal => ItemAction is LedgerItemAction.Withdraw or LedgerItemAction.TakeFromChest ||
+            Action is LedgerAction.TakeChest or LedgerAction.TakeBack;
         internal bool ChangesPages => Action is LedgerAction.BindNearby or LedgerAction.BindAllNearby or LedgerAction.Unbind or
             LedgerAction.UnbindAll or LedgerAction.TakeBack;
     }
@@ -151,14 +154,15 @@ internal sealed partial class TerminalPanel(Func<LedgerRequest, bool> request, F
         return true;
     }
 
-    /// <summary>Back steps out of the innermost view first: a question, the letter search, the chests in reach; then the
-    /// ledger closes.</summary>
-    private bool BackSteps => _confirm is not null || _searchKeys || _showNearby;
+    /// <summary>Back steps out of the innermost view first: a question, a rename, the letter search, the chests in reach;
+    /// then the ledger closes.</summary>
+    private bool BackSteps => _confirm is not null || _renaming != Guid.Empty || _searchKeys || _showNearby;
 
     private void Back(UiDraw ui)
     {
         _mouseDrag.Cancel();
         if (_confirm is not null) _confirm = null;
+        else if (_renaming != Guid.Empty) StopRename();
         else if (_searchKeys)
         {
             _searchKeys = _focusSearchKeys = false;
@@ -206,15 +210,25 @@ internal sealed partial class TerminalPanel(Func<LedgerRequest, bool> request, F
         _jumpTo = "stock";
         _bindings = [];
         _nearby = [];
+        _chestView = null;
+        _viewAsked = Guid.Empty;
+        StopRename();
         _stockScroll.ResetTop();
         _bagScroll.ResetTop();
     }
 
-    private void Send(LedgerAction action, EntityId chest = default, Guid binding = default)
+    private void Send(LedgerAction action, EntityId chest = default, Guid binding = default, string nickname = "")
     {
         if (_pending is not null || _splitScreen?.IsOpen == true) return;
-        var outgoing = new LedgerRequest(++_number, action, _ledger, chest, binding);
-        Dispatch(new(outgoing.Number, action), () => request(outgoing));
+        // a reading on the Chests tab also reads the picked chest's stacks
+        if (action == LedgerAction.Read && binding == Guid.Empty) binding = ViewedChest();
+        var outgoing = new LedgerRequest(++_number, action, _ledger, chest, binding, Nickname: nickname);
+        if (action == LedgerAction.Read)
+        {
+            _viewAsked = binding;
+            _lastReadAt = Environment.TickCount64;
+        }
+        Dispatch(new(outgoing.Number, action, Nickname: action == LedgerAction.Rename ? nickname : null), () => request(outgoing));
     }
 
     private void SendItem(LedgerItemRequest outgoing)
@@ -286,6 +300,7 @@ internal sealed partial class TerminalPanel(Func<LedgerRequest, bool> request, F
     {
         bool hasStock = StockSnapshot.HasRows(snapshot.Status) || snapshot.Status == StockStatus.TooLarge;
         NamedStock[]? named = null, shown = null;
+        ChestContents? view = null;
         string filter = "";
         int sort = SortByName;
         long total = 0;
@@ -301,6 +316,7 @@ internal sealed partial class TerminalPanel(Func<LedgerRequest, bool> request, F
             // the search and order of now too (made again under the lock only if the player changed them meanwhile).
             named = snapshot.Rows.Select(row => new NamedStock(ItemName(row.Face), row.Item.Value, row.Count, row.Shown.Value))
                 .OrderBy(row => row.Name, StringComparer.CurrentCultureIgnoreCase).ThenBy(row => row.Id).ToArray();
+            view = snapshot.Chest is { } chest ? ChestContents.Of(chest, snapshot.Number) : null;
             shown = View(named, filter, sort);
             foreach (var row in named) total += row.Count;
         }
@@ -341,6 +357,9 @@ internal sealed partial class TerminalPanel(Func<LedgerRequest, bool> request, F
                     ? $"{snapshot.Moved:N0} {(snapshot.Moved == 1 ? "item" : "items")} returned from the ledger to your backpack."
                     : "Nothing was returned. Make room in your backpack and try again.",
                 StockStatus.UnboundAll => UnbindAllMessage(snapshot.Bound, snapshot.Moved, snapshot.Skipped, ref warn),
+                StockStatus.Renamed => string.IsNullOrEmpty(pending.Nickname)
+                    ? "The ledger shows the chest’s own name again."
+                    : $"Named “{pending.Nickname}” in the ledger. The chest keeps its own name in the game.",
                 _ when snapshot.Moved > 0 => TransferMessage(pending, snapshot.Moved),
                 StockStatus.Unbound => UnbindMessage(snapshot.Refund, ref warn),
                 StockStatus.NoMove when pending.Action == LedgerAction.QuickStack =>
@@ -368,6 +387,8 @@ internal sealed partial class TerminalPanel(Func<LedgerRequest, bool> request, F
             CloseNearby();
             _relays = snapshot.Relays;
             _bindings = snapshot.Bindings;
+            _chestView = view;
+            if (snapshot.Status == StockStatus.Renamed) StopRename();
             _items = named;
             _total = total;
             _filtered = shown is not null && filter == _filter && sort == _sort ? shown : View(_items, _filter, _sort);
@@ -456,6 +477,8 @@ internal sealed partial class TerminalPanel(Func<LedgerRequest, bool> request, F
             StockStatus.BackpackRoom => "That backpack slot can’t hold the chosen quantity.",
             StockStatus.OpenLedger => "Return to the ledger and read it again.",
             StockStatus.OutsideBase => "The ledger answers within its Flame Altar’s grounds.",
+            StockStatus.OpenOrdinaryChest when action == LedgerAction.Rename =>
+                "That chest is no longer bound to this ledger. Refresh the ledger.",
             StockStatus.OpenOrdinaryChest => command.IsTransfer ? "That chest is out of reach. Refresh the ledger."
                 : "Those bindings changed or moved out of reach. Find chests again.",
             StockStatus.AccessDenied => action == LedgerAction.Read ? "You do not have access to this ledger."
@@ -492,6 +515,8 @@ internal sealed partial class TerminalPanel(Func<LedgerRequest, bool> request, F
                 return;
             }
             bool cancel = _splitScreen?.IsOpen != true && Interlocked.Exchange(ref _faceBackPressed, 0) != 0;
+            // the B press that a rename's text box just took (it closed the rename) does not step back a second time
+            if (cancel && Environment.TickCount64 - _renameCancelledAt < RenameCancelGraceMs) cancel = false;
             if ((cancel || ui.KeyPressed(UiKey.GamepadBack)) && HasTopScreen())
             {
                 Back(ui);
@@ -557,6 +582,10 @@ internal sealed partial class TerminalPanel(Func<LedgerRequest, bool> request, F
     {
         _mouseDrag.Cancel();
         _confirm = null;
+        // a chest's stacks are read again for the tab, once
+        _viewAsked = Guid.Empty;
+        _chosenAt = Environment.TickCount64;
+        StopRename();
         if (_tab == ChestsTab)
         {
             _searchKeys = _focusSearchKeys = false;
@@ -606,10 +635,12 @@ internal sealed partial class TerminalPanel(Func<LedgerRequest, bool> request, F
 
     // ---- the window's foot: the ledger's message on the left, the hint bar on the right ----
 
-    internal enum PageMode { Reading, Items, Letters, Chests, Nearby }
+    // Chest: a bound chest's stacks are shown (0.8.1).
+    internal enum PageMode { Reading, Items, Letters, Chests, Nearby, Chest }
 
     private PageMode Mode => !_ready ? PageMode.Reading : _tab == ItemsTab ? (_searchKeys ? PageMode.Letters : PageMode.Items)
-        : _showNearby ? PageMode.Nearby : PageMode.Chests;
+        : _showNearby ? PageMode.Nearby
+        : _renaming == Guid.Empty && ShownChest() is { TooLarge: false } ? PageMode.Chest : PageMode.Chests;
 
     private static readonly Dictionary<(PageMode, bool, bool, bool), UiHint[]> HintSets = [];
 
@@ -636,6 +667,9 @@ internal sealed partial class TerminalPanel(Func<LedgerRequest, bool> request, F
             ],
             (PageMode.Items, false, true) => [new(UiHintAction.Search, "Search"), back],
             (PageMode.Letters, _, _) => [new(UiHintAction.Confirm, "Add letter"), back],
+            (PageMode.Chest, true, false) => [new(UiHintAction.Confirm, "Take one"), new(UiHintAction.Alt, "Take stack"), back],
+            (PageMode.Chest, false, false) => [new(UiHintAction.Confirm, "Take one"), new(UiHintAction.Alt, "Take stack", "Shift"), back],
+            (PageMode.Chest, _, true) => [new(UiHintAction.Alt, "Take stack", pad ? null : "Shift"), back],
             _ => [new(UiHintAction.Confirm, "Choose"), back]
         };
         HintSets[(mode, pad, steps, compact)] = hints;
@@ -698,9 +732,11 @@ internal sealed partial class TerminalPanel(Func<LedgerRequest, bool> request, F
         LedgerAction.BindNearby or LedgerAction.BindAllNearby => "Binding chests…",
         LedgerAction.Unbind => "Unbinding chest…",
         LedgerAction.UnbindAll => "Unbinding all chests…",
+        LedgerAction.Rename => "Renaming chest…",
         LedgerAction.TakeBack => "Taking back ledger items…",
         LedgerAction.TakeChest => "Moving items to your backpack…",
         LedgerAction.QuickStack => "Depositing matching items…",
+        null when command.ItemAction == LedgerItemAction.TakeFromChest => "Taking from the chest…",
         null when command.IsWithdrawal => "Withdrawing items…",
         null => "Depositing items…",
         _ => "Reading the Flame…"

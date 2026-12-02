@@ -106,13 +106,14 @@ public sealed class ModTests
     {
         var stock = new Dictionary<ItemId, long> { [new(1)] = 9, [new(2)] = 3 };
         BindingRow[] bindings = [new(Guid.NewGuid(), "Tools", true)];
-        var small = StockSnapshot.FromStock(8, stock, 72, bindings, true, StockStatus.Ready);
+        // 0.8.1: 42 bytes of header and 26 for the binding (its nickname's length too) leave room for one row in 84
+        var small = StockSnapshot.FromStock(8, stock, 84, bindings, true, StockStatus.Ready);
         Assert.Equal(StockStatus.TooLarge, small.Status);
         Assert.Empty(small.Rows);
         Assert.Equal(bindings, small.Bindings);
 
         stock[new(2)] = 0;
-        var fits = StockSnapshot.FromStock(8, stock, 72, bindings, true, StockStatus.Ready);
+        var fits = StockSnapshot.FromStock(8, stock, 84, bindings, true, StockStatus.Ready);
         Assert.Equal(StockStatus.Ready, fits.Status);
         Assert.Equal(new StockRow(new(1), 9), Assert.Single(fits.Rows));
     }
@@ -147,8 +148,23 @@ public sealed class ModTests
     [Fact]
     public void TruncatedOrUnpaddedGarbageRepliesAreRejected()
     {
+        // a whole header (0.8.1: the chest view's empty binding after the host's rules) that promises a row it does not carry
         var writer = new NetWriter().UInt32(3).Byte((byte)StockStatus.Ready).Bool(false)
-            .Byte(0).Byte(0).Int32(0).Byte(0).UInt16(1);
+            .Byte(0).Byte(0).Int32(0).Byte(0).Byte(0).Byte(0).Byte(0).UInt16(0).UInt16(0).UInt16(0)
+            .Byte((byte)LedgerRules.DefaultBindings).Byte((byte)LedgerRules.DefaultChestReach).Guid(Guid.Empty).UInt16(1);
+        Assert.Equal(StockSnapshot.HeaderBytes, writer.Length);
+        Assert.Throws<NetFormatException>(() => { var r = new NetReader(writer.WrittenSpan); StockSnapshot.Decode(ref r); });
+        // the same header without the row decodes, padded to a word as the game's transport sends it
+        writer.Clear();
+        writer.UInt32(3).Byte((byte)StockStatus.Ready).Bool(false).Byte(0).Byte(0).Int32(0).Byte(0).Byte(0).Byte(0).Byte(0)
+            .UInt16(0).UInt16(0).UInt16(0).Byte((byte)LedgerRules.DefaultBindings).Byte((byte)LedgerRules.DefaultChestReach)
+            .Guid(Guid.Empty).UInt16(0).Byte(0).Byte(0);
+        var whole = new NetReader(writer.WrittenSpan);
+        Assert.Equal(StockStatus.Ready, StockSnapshot.Decode(ref whole).Status);
+        // a 0.8.0 reply (no chest view field, no nicknames) is cut short for 0.8.1
+        writer.Clear();
+        writer.UInt32(3).Byte((byte)StockStatus.Ready).Bool(false).Byte(0).Byte(0).Int32(0).Byte(0).Byte(0).Byte(0).Byte(0)
+            .UInt16(0).UInt16(0).UInt16(0).Byte((byte)LedgerRules.DefaultBindings).Byte((byte)LedgerRules.DefaultChestReach).UInt16(0);
         Assert.Throws<NetFormatException>(() => { var r = new NetReader(writer.WrittenSpan); StockSnapshot.Decode(ref r); });
         writer.Clear();
         StockSnapshot.Notice(3, StockStatus.Busy).Encode(writer);
@@ -198,9 +214,13 @@ public sealed class ModTests
     public void RequestsCannotSubstituteEntitiesOrBindings()
     {
         var request = new LedgerRequest(3, LedgerAction.Read, new(1024), Visit: Guid.NewGuid());
+        // 0.8.1: a reading may name a bound chest (whose stacks the reply carries); a scan or a bind still may not, and only a
+        // rename carries a nickname
         foreach (var bad in new[] { request with { Visit = default }, request with { Chest = new(1025) },
             request with { Action = LedgerAction.BindNearby }, request with { Action = LedgerAction.Unbind },
-            request with { Action = (LedgerAction)255 }, request with { Binding = Guid.NewGuid() } })
+            request with { Action = (LedgerAction)255 }, request with { Action = LedgerAction.ScanNearby, Binding = Guid.NewGuid() },
+            request with { Action = LedgerAction.Rename }, request with { Nickname = "Ores" },
+            request with { Binding = Guid.NewGuid(), Nickname = "Ores" } })
         {
             var writer = new NetWriter();
             bad.Encode(writer);

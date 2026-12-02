@@ -150,6 +150,30 @@ internal sealed partial class LedgerCirculation
         slot.Count == (long)req.SeenCount + moved &&
         (slot.IsEmpty || slot.Item == req.Item && !slot.IsGear && slot.ItemEntity.IsNone);
 
+    // One stack of one bound chest to the backpack (0.8.1): the slot the reader saw, if it still holds that item; one item
+    // or, for Quantity 0, the whole stack as it is now. The game puts it where it fits, as a withdrawal without a slot.
+    // Answers the items moved and, when none moved, why.
+    private static async Task<(int Moved, StockStatus Outcome)> TakeFromChest(EntityId sender, LedgerItemRequest req,
+        LedgerBindings? bindings, BaseId home, LedgerReach reach)
+    {
+        if (bindings?.Chests.FirstOrDefault(link => link.Id == req.Binding) is not { } binding ||
+            ReadChests(new(bindings.SpawnTime, [binding], bindings.Position), home, reach) is not [var chest])
+            return (0, StockStatus.OpenOrdinaryChest);
+        if (chest.Slots.FirstOrDefault(slot => slot.Slot == req.ChestSlot) is not { } slot || slot.Item != req.Item ||
+            !Movable(slot))
+            return (0, StockStatus.MoveRefused);
+        int amount = req.Quantity == 0 ? slot.Count : Math.Min(req.Quantity, slot.Count);
+        var result = await CheckedTransfers.Move(chest.Owner, slot, sender, amount);
+        if (result.Succeeded && result.Done > 0) return (result.Done, StockStatus.Moved);
+        return (result.Done, result.Status switch
+        {
+            ItemsStatus.NoRoom => StockStatus.NoMove,
+            ItemsStatus.Unavailable or ItemsStatus.Dropped => StockStatus.Unavailable,
+            _ when result.Done > 0 => StockStatus.Moved,
+            _ => StockStatus.MoveRefused
+        });
+    }
+
     internal async Task<StockSnapshot> TransferItem(EntityId sender, LedgerItemRequest req, int byteLimit)
     {
         int moved = 0;
@@ -172,6 +196,18 @@ internal sealed partial class LedgerCirculation
             int stackSize = item.IsGear ? 1 : Math.Max(1, item.MaxStack);
             var bindings = ReadBindings(ledger);
             var reach = LedgerReach.Read(ledger.Position, home);
+            if (req.Action == LedgerItemAction.TakeFromChest)
+            {
+                var (taken, refused) = await TakeFromChest(sender, req, bindings, home.Id, reach);
+                moved = taken;
+                status = ValidateReader(sender, visit, out ledger, out home, out canBind);
+                if (status != StockStatus.Ready) return Notice(status);
+                if (moved == 0 && refused is not StockStatus.NoMove) return Notice(refused);
+                var current = ReadBindings(ledger);
+                return Snapshot(req.Number, byteLimit, home.Id, current, canBind,
+                    moved > 0 ? StockStatus.Moved : StockStatus.NoMove, LedgerReach.Read(ledger.Position, home), req.Binding)
+                    with { Moved = moved, Pages = canBind ? CountPages(sender, ledger, current) : default };
+            }
             var route = Route(req, ReadChests(bindings, home.Id, reach), stackSize);
             bool deposit = req.IsDeposit;
             bool toEmpty = req.Action == LedgerItemAction.DepositToEmpty;

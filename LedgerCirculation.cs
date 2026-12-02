@@ -32,8 +32,8 @@ internal sealed partial class LedgerCirculation
 
     internal sealed record ChestMark(Guid Id, long? SpawnTime, WorldPosition? Position = null);
     // Paid: one Ledger Page sits in the ledger for this binding. Bindings saved by 0.5.0 have no Paid field and
-    // read as free ones.
-    internal sealed record ChestBinding(Guid Id, Guid Template, string Name, bool Paid = false);
+    // read as free ones. Nickname (0.8.1): the ledger's own name for the chest, none in older saves.
+    internal sealed record ChestBinding(Guid Id, Guid Template, string Name, bool Paid = false, string? Nickname = null);
     internal sealed record LedgerBindings(long? SpawnTime, List<ChestBinding> Chests, WorldPosition? Position = null);
     private sealed record Witness(EntityId Entity, Guid Template, long? SpawnTime, WorldPosition Position, EntityRef Reference);
     private sealed class Visit
@@ -189,7 +189,7 @@ internal sealed partial class LedgerCirculation
             var pages = canBind ? CountPages(sender, ledger, bindings) : default;
             if (request.Action == LedgerAction.ScanNearby)
                 return ScanNearby(request.Number, ledger, home.Id, bindings, visit, byteLimit, reach) with { Pages = pages };
-            return Snapshot(request.Number, byteLimit, home.Id, bindings, canBind, reach: reach) with { Pages = pages };
+            return Snapshot(request.Number, byteLimit, home.Id, bindings, canBind, reach: reach, view: request.Binding) with { Pages = pages };
         }
         catch (KilnUnavailableException) { return Notice(StockStatus.Unavailable); }
         catch (InvalidDataException) { return Notice(StockStatus.Unavailable); }
@@ -309,7 +309,7 @@ internal sealed partial class LedgerCirculation
             var links = ReadBindings(current);
             bool canBind = reader.Can(PlayerPermissions.EditBase);
             return Snapshot(request.Number, byteLimit, currentHome.Id, links, canBind, status,
-                LedgerReach.Read(current.Position, currentHome))
+                LedgerReach.Read(current.Position, currentHome), request.Binding)
                 with { Moved = result.Done, Pages = canBind ? CountPages(sender, current, links) : default };
         }
         catch (KilnUnavailableException) { return Notice(StockStatus.Unavailable); }
@@ -348,7 +348,8 @@ internal sealed partial class LedgerCirculation
             !SamePlacement(stored.SpawnTime, stored.Position, ledger)) return null;
         if (stored.Chests is null || stored.Chests.Count > StockSnapshot.MaxBindings ||
             stored.Chests.Any(link => link is null || link.Id == Guid.Empty || string.IsNullOrWhiteSpace(link.Name) ||
-                Encoding.UTF8.GetByteCount(link.Name) > StockSnapshot.MaxNameBytes) ||
+                Encoding.UTF8.GetByteCount(link.Name) > StockSnapshot.MaxNameBytes ||
+                link.Nickname is { } nickname && (nickname.Length == 0 || LedgerNames.Nickname(nickname) != nickname)) ||
             stored.Chests.DistinctBy(link => link.Id).Count() != stored.Chests.Count)
             throw new InvalidDataException("Invalid chest bindings on the Flamebound Ledger.");
         return stored;
@@ -401,7 +402,7 @@ internal sealed partial class LedgerCirculation
     [RequiresCapability("spawn.entities")]
     [RequiresCapability("stations.read")]
     internal static StockSnapshot Snapshot(uint number, int byteLimit, BaseId home, LedgerBindings? links,
-        bool canBind, StockStatus status = StockStatus.Ready, LedgerReach? reach = null)
+        bool canBind, StockStatus status = StockStatus.Ready, LedgerReach? reach = null, Guid view = default)
     {
         var counts = new Dictionary<ItemId, long>();
         if (links is null || links.Chests.Count == 0)
@@ -411,6 +412,7 @@ internal sealed partial class LedgerCirculation
             };
 
         var seen = new Dictionary<Guid, string>();
+        ChestView? chest = null;
         // Chests that are still placed where they were bound, in reach or not. A binding whose chest is not among them
         // was picked up or destroyed (a chest placed again is a new placement): it shows as missing, not out of reach.
         var placed = FindPlaced(links);
@@ -422,10 +424,11 @@ internal sealed partial class LedgerCirculation
             var name = Items.ContainerNamesAvailable ? Items.ContainerName(entity) : null;
             seen.Add(id, LedgerWire.FitName(string.IsNullOrWhiteSpace(name) ? ChestTemplates[info.Template!.Value] : name, StockSnapshot.MaxNameBytes));
             AddStacks(counts, inventory.Slots);
+            if (id == view) chest = ChestView.Of(id, inventory.Slots, LedgerItemFaces.Shown);
         }
         var rows = links.Chests.Select(link => new BindingRow(link.Id, seen.GetValueOrDefault(link.Id, link.Name),
-            seen.ContainsKey(link.Id), link.Paid, Missing: !placed.ContainsKey(link.Id))).ToArray();
-        return StockSnapshot.FromStock(number, counts, byteLimit, rows, canBind, status, LedgerItemFaces.Shown) with
+            seen.ContainsKey(link.Id), link.Paid, Missing: !placed.ContainsKey(link.Id), link.Nickname ?? "")).ToArray();
+        return StockSnapshot.FromStock(number, counts, byteLimit, rows, canBind, status, LedgerItemFaces.Shown, chest) with
         {
             Relays = reach?.RelayCount ?? 0, Reach = reach?.ChestRadius ?? LedgerRules.ChestReach
         };

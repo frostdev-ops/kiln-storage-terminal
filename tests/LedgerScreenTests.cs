@@ -20,7 +20,7 @@ public sealed class LedgerScreenTests
     }
 
     [Fact]
-    public void ChestSearchMatchesNamesOnlyAndStatesComeInWords()
+    public void ChestSearchMatchesNamesAndStatesComeInWords()
     {
         BindingRow[] chests =
         [

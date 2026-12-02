@@ -28,6 +28,29 @@ The manifest requires Kiln 0.2.0-dev.32.9 or newer (`"dependencies": {"kiln": ">
 mod API 0.2.37. Build and test with the published 32.9 SDK and TestKit, using the pinned NuGet feed. The same runtime
 floor applies in tests: Kiln.TestKit's real loader checks it. The SDK supplies `apiVersion` and `kilnBuild`.
 
+### Chest view and nicknames (0.8.1)
+
+`ChestViewTests` checks the 0.8.1 messages (channel version "9"): a rename and a reading that names a bound chest round
+trip, and a request is refused when it names a chest it may not, carries a nickname it may not, or carries one with a
+control character or over 48 bytes; a take from a chest names its chest and chest slot, never a backpack slot or an item
+instance, and takes one item or (quantity 0) the whole stack. A reading carries the picked chest's slots (ordinary slots
+only, in order, empty ones counted, at most 512) and refuses rows out of order, past the chest's slots, without an item,
+count or slot, or a view on a reply without the ledger's contents. At Kiln's smallest message limit (1 KiB) 32 nicknamed
+bindings stay actionable: the chest's stacks give way first (the view says so), then names are cut, the nickname keeping
+at least half; 40 bindings still fit with 3 bytes of names each. The stock comes before a chest's stacks when only one
+fits, and a chest's stacks still come when the stock is too large either way. The largest list (128 bindings with the
+longest names and nicknames), 4,096 stock rows and a full 512-slot chest fit the channel's limit.
+
+Saved bindings: 0.8.0's shape (no `Nickname`) reads as no nickname, through JSON and on a ledger in Kiln.TestKit, and a
+ledger whose bindings hold an empty, untrimmed, control-character or over-long nickname is refused as invalid. The
+host's checks for Rename and for a take from a chest are tested as far as the kit goes (no base service): the reader's own
+visit, its request order and the change window. The screen's rules: the Chests search matches a chest's own name or its
+nickname, a chest's slots are read once per pick after the host's 350 ms reading limit and a 200 ms settle (a reading that
+comes back without them is not repeated), cells sit at their slots with names made once, and the hints for the chest view.
+
+Not verified offline, only in a game: drawing the slot grid and the rename box, a take moving the items (Kiln's checked
+moves are not modelled by the kit), Esc / B in the rename box, and typing a nickname with a controller (Steam's keyboard).
+
 ### Collision regression (0.8.0)
 
 `LedgerCollisionTests` compares the placed box, the item's placement collider and the placement AABB with all corners

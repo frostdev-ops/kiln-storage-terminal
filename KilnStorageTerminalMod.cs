@@ -18,7 +18,8 @@ public sealed class KilnStorageTerminalMod : Mod
         LedgerRules.Settings = Config.Register<LedgerServerSettings>(ConfigKind.Server).Value;
         LedgerCirculation.Log = Log;
         // "8" (0.6.0): bindings say when their chest is missing, readings carry the host's rules and the shown item.
-        _channel = Network.Channel("kiln-storage-terminal:ledger", "8", maxMessageBytes: StockSnapshot.MaxBytes)
+        // "9" (0.8.1): a reading can carry one bound chest's stacks, bindings carry nicknames, a take names one chest slot.
+        _channel = Network.Channel("kiln-storage-terminal:ledger", "9", maxMessageBytes: StockSnapshot.MaxBytes)
             .Register<LedgerRequest>((q, ctx) => _ = ReplyStock(ctx, q.Visit, () => Read(ctx.Player, q, ctx.Channel.MaxMessageBytes)), NetDirection.ToServer)
             .Register<LedgerItemRequest>((q, ctx) => _ = ReplyStock(ctx, q.Visit, () => _ledger.TransferItem(ctx.Player, q, ctx.Channel.MaxMessageBytes)), NetDirection.ToServer)
             .Register<LedgerRangeRequest>((q, ctx) => _ = ReplyRange(ctx, q), NetDirection.ToServer)
@@ -95,6 +96,7 @@ public sealed class KilnStorageTerminalMod : Mod
         request.Action switch
         {
             LedgerAction.TakeChest or LedgerAction.QuickStack => _ledger.Transfer(player, request, limit),
+            LedgerAction.Rename => Task.FromResult(_ledger.Rename(player, request, limit)),
             LedgerAction.BindNearby or LedgerAction.BindAllNearby or LedgerAction.Unbind or LedgerAction.UnbindAll or
                 LedgerAction.TakeBack =>
                 _ledger.ChangeBindings(player, request, limit),

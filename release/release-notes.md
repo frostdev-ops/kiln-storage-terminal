@@ -1,12 +1,11 @@
-# Flamebound Ledger 0.8.0
+# Flamebound Ledger 0.8.1
 
-- **A new look: the ledger now matches Kiln's own menu.** It opens in the game's framed window with the game's font, buttons, slots, sounds and controller glyphs, drawn with Kiln's new UI kit. The list sits beside a framed inspector, as on Kiln's Keys, Server and Commands pages, and the whole screen follows your Kiln size and text size.
-- **Items tab:** the stored items are tiles with each item's icon, name and count, over your backpack's slots. Search by name, sort by name or by count, and pick a tile or a slot to see it in the inspector with **Withdraw**, **Deposit** and **Split**. **Move whole stacks** is a switch in the inspector.
-- **Chests tab:** the **Flamebound Ledger** row shows its network (chests bound and in reach, Ledger Pages, Take back, the two-press Unbind all and Find chests), the **Ledger range** row its reach, relays, the range guides with Show range, and the amber motes switch; each bound chest has its state in words (In reach, Out of reach, Missing), Quick stack, Take all and Unbind. **Find chests** lists the unbound chests in reach to bind, one by one or all at once.
-- **Split stack** has the game's slider and quick picks: One, Half, All. Click the slider's number to type an amount; Enter moves it at once.
-- Everything else works as before: drag and drop through Kiln's checked moves, Shift and Ctrl gestures, the controller's shoulder, face and top buttons, the letter search, Show range, Ledger Pages and all messages. The foot of the window shows the ledger's last message and the keys of the device you use.
-- **The Ledger's hitbox fits its model.** Its solid collision and placement check no longer use the taller chest it was cloned from. Existing Ledger items, placed Ledgers and their bindings keep their identities. Thanks to Oryx593 for reporting the invisible step above it. The bounds are checked offline; jumping on it has not been checked in the game.
-- Keeps 0.7.2's recipe fix: all six recipes unlock with the Alchemist Apprentice Set, even with ingredients brought from another world. Thanks to Urarak for that report.
-- **Needs Kiln 0.2.0-dev.32.9** or newer: an older Kiln does not load this version. On an older Kiln, keep Flamebound Ledger 0.7.2. Update Kiln on the host and on every player's game first.
+- **See what is in one chest.** Pick a bound chest on the **Chests** tab and the inspector shows that chest's own slots, empty ones too, with each item's icon and count. Point at a stack (or focus it with a controller) to see its name.
+- **Take from that chest directly.** Click a stack to take one item into your backpack; **Shift-click** takes the whole stack. With a controller, A takes one item and the left face button the whole stack. The game puts the items where they fit in your backpack.
+- **Give a chest a name of its own in the ledger.** **Rename** on a bound chest sets a nickname, so two chests that the game names the same can be told apart. Only the ledger shows the nickname: the chest keeps its own name in the game, and the ledger still shows that name under the nickname. Clear the nickname to show the chest's own name again. The Chests tab's search finds a chest by either name. Renaming needs base-edit permission, as binding does. With a controller, typing a name needs an on-screen keyboard, such as Steam's.
+- **Quick stack**, **Take all** and **Unbind** work as before.
+- Your bindings, pages and placed ledgers are kept. Chests bound by earlier versions have no nickname until you give them one.
+- **The host and every player need 0.8.1.** The ledger's messages changed, so a 0.8.0 game cannot read a 0.8.1 host's ledger, or the other way around.
+- **Needs Kiln 0.2.0-dev.32.9** or newer, as 0.8.0 does.
 
-**Download** `kiln-storage-terminal-0.8.0.zip` and import it into the Kiln Launcher. This release needs **Kiln 0.2.0-dev.32.9** or newer; the host and joining players need the same mod version.
+**Download** `kiln-storage-terminal-0.8.1.zip` and import it into the Kiln Launcher. This release needs **Kiln 0.2.0-dev.32.9** or newer; the host and joining players need the same mod version.

@@ -2,11 +2,13 @@ using Kiln;
 
 namespace KilnStorageTerminal;
 
-internal enum LedgerItemAction : byte { Deposit, Withdraw, DepositToEmpty }
+// TakeFromChest (0.8.1): one stack of one bound chest (Binding, ChestSlot) to the backpack, as the game fits it; Quantity 0
+// takes the whole stack, SeenCount is the stack's count as the reader saw it.
+internal enum LedgerItemAction : byte { Deposit, Withdraw, DepositToEmpty, TakeFromChest }
 
 internal readonly record struct LedgerItemRequest(uint Number, LedgerItemAction Action, EntityId Ledger, ItemId Item,
     int Quantity, SlotId BackpackSlot = default, EntityId ItemEntity = default, ulong Stamp = 0,
-    int SeenCount = 0, Guid Visit = default) : INetMessage<LedgerItemRequest>
+    int SeenCount = 0, Guid Visit = default, Guid Binding = default, SlotId ChestSlot = default) : INetMessage<LedgerItemRequest>
 {
     internal const int MaxQuantity = 100000;
     internal bool IsDeposit => Action is LedgerItemAction.Deposit or LedgerItemAction.DepositToEmpty;
@@ -14,17 +16,21 @@ internal readonly record struct LedgerItemRequest(uint Number, LedgerItemAction 
     internal bool Valid => !Ledger.IsNone && Visit != Guid.Empty && !Item.IsNone && SeenCount >= 0 &&
         Quantity is >= 0 and <= MaxQuantity && Enum.IsDefined(Action) &&
         (BackpackSlot.IsNone || BackpackRow.ValidSlot(BackpackSlot)) && (ItemEntity.IsNone == (Stamp == 0)) &&
-        (IsDeposit
-            ? !BackpackSlot.IsNone && Quantity > 0 && Quantity <= SeenCount
-            : ItemEntity.IsNone && (SeenCount == 0 || !BackpackSlot.IsNone));
+        (Action == LedgerItemAction.TakeFromChest
+            ? Binding != Guid.Empty && !ChestSlot.IsNone && BackpackSlot.IsNone && ItemEntity.IsNone &&
+              SeenCount > 0 && Quantity <= SeenCount
+            : Binding == Guid.Empty && ChestSlot.IsNone && (IsDeposit
+                ? !BackpackSlot.IsNone && Quantity > 0 && Quantity <= SeenCount
+                : ItemEntity.IsNone && (SeenCount == 0 || !BackpackSlot.IsNone)));
 
     public void Encode(NetWriter w) => w.UInt32(Number).Byte((byte)Action).Entity(Ledger).UInt32(Item.Value)
-        .Int32(Quantity).UInt64(BackpackSlot.Value).Entity(ItemEntity).UInt64(Stamp).Int32(SeenCount).Guid(Visit);
+        .Int32(Quantity).UInt64(BackpackSlot.Value).Entity(ItemEntity).UInt64(Stamp).Int32(SeenCount).Guid(Visit)
+        .Guid(Binding).UInt64(ChestSlot.Value);
 
     public static LedgerItemRequest Decode(ref NetReader r)
     {
         var req = new LedgerItemRequest(r.UInt32(), (LedgerItemAction)r.Byte(), r.Entity(), new(r.UInt32()),
-            r.Int32(), new(r.UInt64()), r.Entity(), r.UInt64(), r.Int32(), r.Guid());
+            r.Int32(), new(r.UInt64()), r.Entity(), r.UInt64(), r.Int32(), r.Guid(), r.Guid(), new(r.UInt64()));
         LedgerWire.End(ref r);
         if (!req.Valid) throw new NetFormatException("Invalid ledger item request.");
         return req;
