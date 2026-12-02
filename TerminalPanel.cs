@@ -210,8 +210,7 @@ internal sealed partial class TerminalPanel(Func<LedgerRequest, bool> request, F
         _jumpTo = "stock";
         _bindings = [];
         _nearby = [];
-        _chestView = null;
-        _viewAsked = Guid.Empty;
+        _chestView.PickChanged(Environment.TickCount64);
         StopRename();
         _stockScroll.ResetTop();
         _bagScroll.ResetTop();
@@ -223,11 +222,7 @@ internal sealed partial class TerminalPanel(Func<LedgerRequest, bool> request, F
         // a reading on the Chests tab also reads the picked chest's stacks
         if (action == LedgerAction.Read && binding == Guid.Empty) binding = ViewedChest();
         var outgoing = new LedgerRequest(++_number, action, _ledger, chest, binding, Nickname: nickname);
-        if (action == LedgerAction.Read)
-        {
-            _viewAsked = binding;
-            _lastReadAt = Environment.TickCount64;
-        }
+        if (action == LedgerAction.Read) _chestView.Sent(binding, Environment.TickCount64);
         Dispatch(new(outgoing.Number, action, Nickname: action == LedgerAction.Rename ? nickname : null), () => request(outgoing));
     }
 
@@ -333,6 +328,8 @@ internal sealed partial class TerminalPanel(Func<LedgerRequest, bool> request, F
             if (snapshot.Status == StockStatus.Nearby)
             {
                 _showNearby = true;
+                // Back to the bound chests reads the picked one again
+                _chestView.PickChanged(Environment.TickCount64);
                 _nearby = snapshot.Candidates;
                 _chosenNearby = default;
                 _relays = snapshot.Relays;
@@ -387,7 +384,7 @@ internal sealed partial class TerminalPanel(Func<LedgerRequest, bool> request, F
             CloseNearby();
             _relays = snapshot.Relays;
             _bindings = snapshot.Bindings;
-            _chestView = view;
+            _chestView.Accept(view);
             if (snapshot.Status == StockStatus.Renamed) StopRename();
             _items = named;
             _total = total;
@@ -582,9 +579,8 @@ internal sealed partial class TerminalPanel(Func<LedgerRequest, bool> request, F
     {
         _mouseDrag.Cancel();
         _confirm = null;
-        // a chest's stacks are read again for the tab, once
-        _viewAsked = Guid.Empty;
-        _chosenAt = Environment.TickCount64;
+        // the stacks shown go with the tab: the picked chest is read again when the Chests tab shows it, once
+        _chestView.PickChanged(Environment.TickCount64);
         StopRename();
         if (_tab == ChestsTab)
         {

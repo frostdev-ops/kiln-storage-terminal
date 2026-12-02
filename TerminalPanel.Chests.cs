@@ -10,13 +10,8 @@ namespace KilnStorageTerminal;
 internal sealed partial class TerminalPanel
 {
     private readonly UiScrollList _chestRows = new() { Selected = 0 };
-    // A picked chest's stacks (0.8.1): those of the last reading (none when it carried none), the chest the last reading
-    // asked them for (a reading that came back without them is not asked again until the pick or the tab changes), when that
-    // reading went out and when the pick last changed.
-    private ChestContents? _chestView;
-    private Guid _viewAsked;
-    private long _lastReadAt;
-    private long _chosenAt;
+    // A picked chest's stacks (0.8.1) and when to read them (ChestViewState): dropped whenever the pick or the tab changes.
+    private readonly ChestViewState _chestView = new();
     // The host answers one reading per 350 ms; a chest's own reading waits longer than that after the last one, and for
     // the pick to settle (the d-pad passes rows on its way).
     internal const long ChestReadGapMs = 450, ChestReadSettleMs = 200;
@@ -103,14 +98,13 @@ internal sealed partial class TerminalPanel
         Array.Exists(_bindings, row => row.Id == _chosenChest && row.Present) ? _chosenChest : Guid.Empty;
 
     /// <summary>The picked chest's stacks, when the last reading carried them for it and the Chests tab shows it.</summary>
-    private ChestContents? ShownChest() =>
-        _tab == ChestsTab && !_showNearby && _chestView is { } view && view.Binding == _chosenChest ? view : null;
+    private ChestContents? ShownChest() => _tab == ChestsTab && !_showNearby ? _chestView.For(_chosenChest) : null;
 
     private void AutoReadChest()
     {
-        if (ChestReadDue(ViewedChest(), _chestView?.Binding ?? Guid.Empty, _viewAsked,
+        if (_chestView.Due(ViewedChest(),
                 _ready && _pending is null && !_stale && _confirm is null && _splitScreen?.IsOpen != true && HasTopScreen(),
-                Environment.TickCount64, _lastReadAt, _chosenAt))
+                Environment.TickCount64))
             Send(LedgerAction.Read);
     }
 
@@ -118,8 +112,8 @@ internal sealed partial class TerminalPanel
     {
         _chosenChest = chest;
         _confirm = null;
-        _chosenAt = Environment.TickCount64;
-        _viewAsked = Guid.Empty;
+        // a chest picked again is read again before its stacks show (another player may have changed it meanwhile)
+        _chestView.PickChanged(Environment.TickCount64);
         if (_renaming != chest) StopRename();
     }
 
@@ -525,7 +519,7 @@ internal sealed partial class TerminalPanel
         if (ShownChest() is not { } view)
         {
             var waiting = _stale ? "Refresh the ledger to read this chest."
-                : _pending is not null || _viewAsked != chest.Id ? "Reading the chest…"
+                : _pending is not null || _chestView.Asked != chest.Id ? "Reading the chest…"
                 : "The ledger couldn’t read this chest. Refresh to try again.";
             return Note(k.Divider(x0, x1, y, "Contents"), waiting, UiToken.Sub);
         }

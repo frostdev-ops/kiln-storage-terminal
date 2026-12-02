@@ -506,6 +506,78 @@ public sealed class ChestViewTests
         Assert.True(TerminalPanel.ChestReadGapMs > 350);
     }
 
+    // The panel's events, as ChestViewState sees them: Choose (a row picked) and TabChanged each drop the stacks shown, and so
+    // does the list making way for Find chests (its Back returns to the same pick without another event).
+    [Theory]
+    [InlineData("network or range row", 2)]  // Choose(network / range), then Choose(A)
+    [InlineData("Items tab", 2)]             // TabChanged to Items, then TabChanged back to Chests
+    [InlineData("Find chests", 1)]           // the nearby list opens; Back shows A again
+    public void AChestReturnedToIsReadAgainAndItsOldStacksAreNotOfferedMeanwhile(string away, int events)
+    {
+        Assert.NotEmpty(away);
+        var a = Guid.NewGuid();
+        var state = new ChestViewState();
+        long now = 100_000;
+        // A is picked, read once the pick settles, and its stacks arrive with reading 7
+        state.PickChanged(now);
+        now += TerminalPanel.ChestReadSettleMs;
+        Assert.True(state.Due(a, idle: true, now));
+        state.Sent(a, now);
+        var old = TerminalPanel.ChestContents.Of(View(a, 4, Row(0, Wood, 12)), 7, _ => "Wood");
+        state.Accept(old);
+        Assert.Same(old, state.For(a));
+        Assert.False(state.Due(a, idle: true, now + 60_000));
+
+        // away and back to A with no reading accepted in between (another player may change A meanwhile)
+        for (int i = 0; i < events; i++)
+        {
+            now += 1_000;
+            state.PickChanged(now);
+        }
+
+        // A's old stacks are neither shown nor offered for takes, and a fresh reading of A is due once the pick settles
+        Assert.Null(state.For(a));
+        Assert.Equal(Guid.Empty, state.Asked);
+        Assert.False(state.Due(a, idle: true, now + TerminalPanel.ChestReadSettleMs - 1));
+        now += TerminalPanel.ChestReadSettleMs;
+        Assert.True(state.Due(a, idle: true, now));
+        state.Sent(a, now);
+        // still nothing to take while that reading is on its way, and it is asked for once
+        Assert.Null(state.For(a));
+        Assert.Equal(a, state.Asked);
+        Assert.False(state.Due(a, idle: true, now + 60_000));
+        var fresh = TerminalPanel.ChestContents.Of(View(a, 4, Row(0, Wood, 3)), 8, _ => "Wood");
+        state.Accept(fresh);
+        Assert.Same(fresh, state.For(a));
+        Assert.False(state.Due(a, idle: true, now + 60_000));
+    }
+
+    [Fact]
+    public void AReadingWithoutTheChestsStacksIsNotRepeatedUntilThePickChanges()
+    {
+        Guid a = Guid.NewGuid(), b = Guid.NewGuid();
+        var state = new ChestViewState();
+        long now = 100_000;
+        state.PickChanged(now);
+        now += TerminalPanel.ChestReadGapMs;
+        state.Sent(a, now);
+        state.Accept(null);
+        // the reply carried no stacks for A (out of reach by the time the host read it): no reading loop
+        Assert.Null(state.For(a));
+        Assert.False(state.Due(a, idle: true, now + 60_000));
+        // a pick or tab change asks once more
+        now += 60_000;
+        state.PickChanged(now);
+        Assert.True(state.Due(a, idle: true, now + TerminalPanel.ChestReadSettleMs));
+
+        // a reading of B that lands after the pick moved on to A shows nothing for A, and A is read in its turn
+        state.Sent(b, now);
+        state.PickChanged(now + 100);
+        state.Accept(TerminalPanel.ChestContents.Of(View(b, 4, Row(0, Wood, 1)), 9, _ => "Wood"));
+        Assert.Null(state.For(a));
+        Assert.True(state.Due(a, idle: true, now + 100 + TerminalPanel.ChestReadGapMs));
+    }
+
     [Fact]
     public void AChestsCellsSitAtTheirSlotsWithNamesMadeOnce()
     {
