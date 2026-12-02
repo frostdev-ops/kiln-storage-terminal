@@ -2,29 +2,31 @@
 
 The crafters of Embervale set amber over a banked flame so the hearth could remember what they laid away. Set down a Flamebound Ledger and teach it where to look.
 
+[b]New in 0.8.0:[/b] the ledger's screen in the game's own look, drawn with Kiln's new UI kit: the game's framed window, font, buttons, item slots, sounds and controller glyphs, with the list beside an inspector as on Kiln's own menu pages. It follows your Kiln size and text size. Everything you could do before is still there. Needs [b]Kiln 0.2.0-dev.32.9[/b] or newer.
+
 [b]Craft and connect[/b]
 [list]
 [*]Craft a [b]Flamebound Ledger[/b] at the Alchemist with 6 Paper, 4 Leather, 2 Bronze Bars, and 2 Amber. Place it inside a Flame Altar base and interact with [b]Read[/b].
 [*]Craft [b]Ledger Pages[/b] at the Alchemist from 1 Paper and 1 Wax each. Binding a chest uses one page. Unbinding returns it to your backpack, and [b]Unbind all[/b] returns every page at once.
-[*]Use [b]Find chests[/b] to bind ordinary and magic chests within 6 m (by default) of the ledger or a connected relay. [b]Bind all[/b] binds as many as your pages allow, in the order shown. By default a ledger binds up to 32 chests.
+[*]On the [b]Chests[/b] tab, use [b]Find chests[/b] to bind ordinary and magic chests within 6 m (by default) of the ledger or a connected relay. [b]Bind all[/b] binds as many as your pages allow, in the order listed. By default a ledger binds up to 32 chests.
 [*]Craft a [b]Flame Relay[/b] at the Alchemist with 2 Copper Bars, 2 Amber, and 1 Wax. Place each relay within 12 m of the ledger or another connected relay in the same base. Chain relays to reach distant chests.
 [*]The relay comes in four looks for the same cost: the stone [b]Flame Relay[/b], the [b]Flame Relay Sconce[/b] for walls, the [b]Flame Relay Brazier[/b], and the [b]Hanging Flame Relay[/b] for ceilings. Any look links to any other with the same reach.
 [*]Hosts can raise the limits in [b]kiln-storage-terminal-server.json[/b]: up to 128 chests per ledger ([b]maxBindings[/b]) and a chest reach of 2 to 16 m ([b]chestReach[/b]). Changes apply at the next reading.
-[*]Use [b]Show range[/b] to see local reach. Amber motes follow active links into the relay crystals and the ledger. [b]Hide particles[/b] saves a personal preference in your Kiln profile.
+[*]Use [b]Show range[/b] to see local reach. Amber motes follow active links into the relay crystals and the ledger. Their switch (Chests tab, [b]Ledger range[/b]) saves a personal preference in your Kiln profile.
 [/list]
 
 [b]Browse and move items[/b]
 [list]
-[*]Search the combined contents by item name. The ledger shows game item icons and combined counts in a scrolling grid, with your backpack directly below.
-[*]Drag items between grids. Deposits top up matching stacks before opening new stacks.
+[*]The [b]Items[/b] tab shows the combined contents as tiles with each item's icon, name and count, with your backpack's slots directly below. Search by item name, sort by name or by count, and pick a tile or a slot to see it in the inspector with [b]Withdraw[/b], [b]Deposit[/b] and [b]Split[/b].
+[*]Drag items between the stored items and your backpack. Deposits top up matching stacks before opening new stacks.
 [*][b]Shift-click[/b] moves one stack to the first empty slot. [b]Shift-drag[/b] carries a stack to the destination you choose.
-[*][b]Ctrl-click[/b] opens a split dialog. [b]Ctrl-drag[/b] asks for the quantity after you drop. Use the slider or type a number.
-[*]On a controller, use the bumpers to switch grids, the left face button to transfer, and the top face button to split. Use [b]Keys[/b] to search with a controller.
+[*][b]Ctrl-click[/b] opens a split dialog. [b]Ctrl-drag[/b] asks for the quantity after you drop. Use the slider, [b]One[/b], [b]Half[/b] or [b]All[/b], or type a number.
+[*]On a controller, use the bumpers to switch between storage and backpack, the left face button to transfer, and the top face button to split. Use [b]Letters[/b] to search with a controller. The hint bar shows the buttons of the device you use.
 [/list]
 
 [b]Install[/b]
 [list=1]
-[*]Install [url=https://www.nexusmods.com/enshrouded/mods/301]Kiln[/url] [url=https://github.com/frostdev-ops/kiln/releases/tag/v0.2.0-dev.31.35]0.2.0-dev.31.35[/url] or newer (0.2.0-dev.32 and its patches included).
+[*]Install [url=https://www.nexusmods.com/enshrouded/mods/301]Kiln[/url] [url=https://github.com/frostdev-ops/kiln/releases/tag/v0.2.0-dev.32.9]0.2.0-dev.32.9[/url] or newer. An older Kiln does not load Flamebound Ledger 0.8.0: keep 0.7.1 there.
 [*]Import the main ZIP into the Kiln Launcher, enable it in your profile, and start the game through Kiln. On a standalone dedicated server, extract the ZIP into kiln/mods so it contains kiln-storage-terminal/kiln.mod.json. The host and everyone who joins need the same Ledger version.
 [/list]
 
