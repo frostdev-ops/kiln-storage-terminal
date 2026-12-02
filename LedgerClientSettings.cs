@@ -28,10 +28,14 @@ internal sealed class LedgerClientSettings
 /// on the tick thread through <c>post</c> (Kiln's config writes are tick-thread only). A choice applies at once; a file edit
 /// applies when Kiln reloads the file.
 /// </summary>
+/// <remarks>The screen's choice and the count of choices still on their way to the file change together under one lock, so
+/// a settings change raised on the tick thread (a particle toggle, a file reload) cannot put an older view back between a
+/// choice and its save. When the last save is written the screen takes the file's value, so the two end up the same.</remarks>
 internal sealed class LedgerViewSettings : IDisposable
 {
     private readonly ModConfig<LedgerClientSettings> _settings;
     private readonly Action<Action> _post;
+    private readonly Lock _gate = new();
     private volatile LedgerItemsView _items;
     // Choices still on their way to the file: until they are written, the file's older value is not taken back.
     private int _saving;
@@ -51,19 +55,37 @@ internal sealed class LedgerViewSettings : IDisposable
     internal void SetItemsView(LedgerItemsView view)
     {
         view = Known(view);
-        if (view == _items) return;
-        _items = view;
-        Interlocked.Increment(ref _saving);
+        lock (_gate)
+        {
+            if (view == _items) return;
+            _items = view;
+            _saving++;
+        }
         _post(() =>
         {
-            try { _settings.TrySet(nameof(LedgerClientSettings.ItemsView), view, out _); }
-            finally { Interlocked.Decrement(ref _saving); }
+            bool saved = false;
+            try { saved = _settings.TrySet(nameof(LedgerClientSettings.ItemsView), view, out _); }
+            finally
+            {
+                // tick thread, as every Changed: the file's value read here is the one just written
+                var file = Known(_settings.Value.ItemsView);
+                lock (_gate)
+                {
+                    // the last save written: the screen shows what the file holds (a save the file refused keeps the
+                    // choice for this session)
+                    if (--_saving == 0 && saved) _items = file;
+                }
+            }
         });
     }
 
     private void SettingsChanged(ConfigChangedEvent change)
     {
-        if (Volatile.Read(ref _saving) == 0) _items = Known(_settings.Value.ItemsView);
+        var file = Known(_settings.Value.ItemsView);
+        lock (_gate)
+        {
+            if (_saving == 0) _items = file;
+        }
     }
 
     // A value from a newer version's file (or a number) shows tiles.

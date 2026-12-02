@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Globalization;
 using System.Text.RegularExpressions;
 using Kiln;
@@ -177,6 +178,66 @@ public sealed class ItemViewsTests
             // the same view again writes nothing
             views.SetItemsView(LedgerItemsView.Icons);
             Assert.Empty(waiting);
+        });
+    }
+
+    // Sol's review of 0.8.2: a settings change raised on the tick thread (a particle toggle) could put the old view back
+    // between the player's pick and its save, and the save's own change was then ignored: the screen showed Tiles while the
+    // file said Icons. Here the render thread picks a view just as the tick thread raises a change, over and over; after
+    // the saves the screen and the file agree every time.
+    [Fact]
+    public void AViewPickedWhileAnotherSettingChangesEndsTheSameOnScreenAndInTheFile()
+    {
+        using var kiln = new KilnHarness();
+        var mod = kiln.Load<KilnStorageTerminalMod>();
+        kiln.Step();
+        kiln.As(mod, () =>
+        {
+            var settings = Config.Register<LedgerClientSettings>(ConfigKind.Client, "view-race-test");
+            var saves = new ConcurrentQueue<Action>();
+            int changing = 0;
+            // added before the view settings' handler, so raised just before it: the render thread goes then
+            settings.Changed += _ => Volatile.Write(ref changing, 1);
+            using var views = new LedgerViewSettings(settings, saves.Enqueue);
+            LedgerItemsView[] picks = [LedgerItemsView.Icons, LedgerItemsView.List, LedgerItemsView.Tiles];
+            const int Rounds = 3000;
+            var wait = TimeSpan.FromSeconds(10);
+            using var start = new Barrier(2);
+            using var picked = new Barrier(2);
+            var render = new Thread(() =>
+            {
+                var random = new Random(7);
+                for (int round = 0; round < Rounds; round++)
+                {
+                    if (!start.SignalAndWait(wait)) return;
+                    while (Volatile.Read(ref changing) == 0) Thread.SpinWait(1);
+                    Thread.SpinWait(random.Next(0, 48));
+                    views.SetItemsView(picks[round % picks.Length]);
+                    if (!picked.SignalAndWait(wait)) return;
+                }
+            }) { IsBackground = true, Name = "render" };
+            render.Start();
+
+            int apart = 0, refused = 0;
+            bool particles = true;
+            for (int round = 0; round < Rounds; round++)
+            {
+                Volatile.Write(ref changing, 0);
+                if (!start.SignalAndWait(wait)) break;
+                particles = !particles;
+                if (!settings.TrySet(nameof(LedgerClientSettings.ShowParticles), particles, out _))
+                {
+                    refused++;
+                    Volatile.Write(ref changing, 1);
+                }
+                if (!picked.SignalAndWait(wait)) break;
+                while (saves.TryDequeue(out var save)) save();
+                if (views.ItemsView != settings.Value.ItemsView) apart++;
+            }
+            Assert.True(render.Join(wait));
+            Assert.Equal(0, refused);
+            Assert.Equal(0, apart);
+            Assert.Equal(picks[(Rounds - 1) % picks.Length], settings.Value.ItemsView);
         });
     }
 
@@ -542,6 +603,41 @@ public sealed class ItemViewsTests
         }
     }
 
+    // ---- a tip's lines ----
+
+    // Sol's review of 0.8.2: wrapped lines were kept by UiKit.TextGrow, which is 1 at every text scale up to 100 %, so lines
+    // wrapped at 80 % drew at 100 % and ran out of the tip. They are kept by the scale, the text scale and the settings'
+    // revision now. Characters 8 pixels wide at 80 %, 10 at 100 %, 13 with a wider font; lines at most 140 pixels.
+    [Fact]
+    public void WrappedLinesAreMeasuredAgainWhenTheTextSizeChanges()
+    {
+        const string Text = "wrapa wrapb wrapc wrapd wrape wrapf";
+        const float Width = 140;
+        static Func<string, float> Chars(float pixels) => line => line.Length * pixels;
+        var at80 = new LedgerLook.WrapKey(Text, GameTextStyle.UiSecondary, 17, (int)Width, 4, Scale: 1, TextScale: 0.8f, Revision: 1);
+        var at100 = at80 with { TextScale = 1f, Revision = 2 };
+        var wider = at100 with { Revision = 3 };
+
+        var small = LedgerLook.Wrap(at80, Width, Chars(8), line => line);
+        Assert.Equal(["wrapa wrapb wrapc", "wrapd wrape wrapf"], small);
+        Assert.Same(small, LedgerLook.Wrap(at80, Width, _ => throw new InvalidOperationException("kept"), line => line));
+        // what 0.8.2 drew at 100 %: the 80 % lines, too wide for the tip
+        Assert.Contains(small, line => line.Length * 10f > Width);
+
+        var large = LedgerLook.Wrap(at100, Width, Chars(10), line => line);
+        Assert.Equal(["wrapa wrapb", "wrapc wrapd", "wrape wrapf"], large);
+        Assert.All(large, line => Assert.InRange(line.Length * 10f, 0, Width));
+
+        // the same text scale with another font (a settings change): measured again too
+        var widest = LedgerLook.Wrap(wider, Width, Chars(13), line => line);
+        Assert.Equal(["wrapa", "wrapb", "wrapc", "wrapd …"], widest);
+        Assert.All(widest, line => Assert.InRange(line.Length * 13f, 0, Width));
+
+        // a bigger UI (the scale) is another key as well
+        Assert.NotEqual(at100, at100 with { Scale = 1.5f });
+        Assert.NotEqual(at80, at80 with { TextScale = 1f });
+    }
+
     // ---- the game's texts and item view ----
 
     [Fact]
@@ -550,7 +646,7 @@ public sealed class ItemViewsTests
         int captions = 0, descriptions = 0;
         string? caption = null;
         var texts = new LedgerItemTexts(_ => { captions++; return caption; },
-            _ => { descriptions++; return "<i>Burns well.</i>"; });
+            _ => { descriptions++; return "<i>Burns well.</i>"; }, () => "en-us");
         Assert.Equal((null, "Burns well."), texts.Of(Wood, 0));
         Assert.Equal((null, "Burns well."), texts.Of(Wood, LedgerItemTexts.RetryMs - 1));
         Assert.Equal((1, 1), (captions, descriptions));
@@ -569,8 +665,39 @@ public sealed class ItemViewsTests
     [Fact]
     public void TextsKilnCannotGiveAreNone()
     {
-        var texts = new LedgerItemTexts(_ => throw new KilnUnavailableException("items.text", "no tables", null), _ => throw new InvalidOperationException());
+        var texts = new LedgerItemTexts(_ => throw new KilnUnavailableException("items.text", "no tables", null),
+            _ => throw new InvalidOperationException(), () => throw new KilnUnavailableException("content.text", "no tables", null));
         Assert.Equal((null, null), texts.Of(Wood, 0));
+    }
+
+    // Sol's review of 0.8.2: the texts were kept by item only, so a player who looked at an item in English, switched the
+    // game to German and opened the ledger again still read the English caption and description.
+    [Fact]
+    public void TextsAreReadAgainInTheGamesNewLanguage()
+    {
+        string? language = "en-us";
+        int reads = 0;
+        var captions = new Dictionary<string, string> { ["en-us"] = "Material", ["de-de"] = "Werkstoff" };
+        var descriptions = new Dictionary<string, string> { ["en-us"] = "Burns well.", ["de-de"] = "Brennt gut." };
+        var texts = new LedgerItemTexts(_ => { reads++; return language is null ? null : captions[language]; },
+            _ => language is null ? null : descriptions[language], () => language);
+
+        Assert.Equal(("Material", "Burns well."), texts.Of(Wood, 0));
+        Assert.Equal(("Material", "Burns well."), texts.Of(Wood, 10 * LedgerItemTexts.RetryMs));
+        Assert.Equal(1, reads);
+
+        language = "de-de";
+        Assert.Equal(("Werkstoff", "Brennt gut."), texts.Of(Wood, 10 * LedgerItemTexts.RetryMs + 1));
+        Assert.Equal(2, reads);
+        Assert.Equal(("Werkstoff", "Brennt gut."), texts.Of(Wood, 20 * LedgerItemTexts.RetryMs));
+        Assert.Equal(2, reads);
+
+        // texts gone (the game's tables not read) and back: read again, not the German kept from before
+        language = null;
+        Assert.Equal((null, null), texts.Of(Wood, 20 * LedgerItemTexts.RetryMs + 1));
+        language = "en-us";
+        Assert.Equal(("Material", "Burns well."), texts.Of(Wood, 20 * LedgerItemTexts.RetryMs + 2));
+        Assert.Equal(4, reads);
     }
 
     [Fact]

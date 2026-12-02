@@ -120,41 +120,58 @@ internal static class LedgerLook
         using (k.Draw.TokenOverride(ink)) k.Text(x, y, text, style, size, layer: layer);
     }
 
-    private static readonly Dictionary<(string, GameTextStyle, float, int, int, float), string[]> Wrapped = [];
+    /// <summary>What a wrap was measured with: the text and its style, the width and the most lines, and what sizes the
+    /// glyphs: the pixels per UI unit, the player's text scale and the player's UI settings (<see cref="UiTokens.Revision"/>,
+    /// which changes with any of them, the font among them). <see cref="UiKit.TextGrow"/> is no key: it is 1 at every text
+    /// scale up to 100 %, so 80 % and 100 % would share lines.</summary>
+    internal readonly record struct WrapKey(string Text, GameTextStyle Style, float Size, int Width, int Max, float Scale,
+        float TextScale, long Revision);
+
+    private static readonly Dictionary<WrapKey, string[]> Wrapped = [];
 
     /// <summary><paramref name="text"/> in lines at most <paramref name="width"/> pixels wide, broken between words (a word
     /// wider than a line cut with "…"), at most <paramref name="max"/> lines, the last cut with "…" when more would follow.
-    /// Kept for the next frames.</summary>
+    /// Kept for the next frames, until the scale or the player's text settings change.</summary>
     internal static string[] Wrap(UiKit k, string text, GameTextStyle style, float size, float width, int max)
     {
-        // the scale and the player's text size measure the words: a change of either wraps again
-        var key = (text, style, size, (int)width, max, k.U(100) * k.TextGrow);
+        var key = new WrapKey(text, style, size, (int)width, max, k.Scale, k.Tokens.TextScale, k.Tokens.Revision);
+        return Wrapped.TryGetValue(key, out var kept) ? kept : Measured(k, key, width);
+    }
+
+    // the measures as closures only when the lines are not kept (each frame asks again)
+    private static string[] Measured(UiKit k, WrapKey key, float width) =>
+        Wrap(key, width, line => k.Measure(line, key.Style, key.Size).Width, line => k.Fit(line, key.Style, key.Size, width));
+
+    /// <summary><see cref="Wrap(UiKit, string, GameTextStyle, float, float, int)"/> with its measures given: the width of a
+    /// text in pixels, and a text cut with "…" to the width.</summary>
+    internal static string[] Wrap(WrapKey key, float width, Func<string, float> measure, Func<string, string> fit)
+    {
         if (Wrapped.TryGetValue(key, out var kept)) return kept;
         if (Wrapped.Count >= 256) Wrapped.Clear();
-        var words = text.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        var words = key.Text.Split(' ', StringSplitOptions.RemoveEmptyEntries);
         var lines = new List<string>();
         var line = "";
         int i = 0;
         for (; i < words.Length; i++)
         {
-            var word = k.Measure(words[i], style, size).Width <= width ? words[i] : k.Fit(words[i], style, size, width);
+            var word = measure(words[i]) <= width ? words[i] : fit(words[i]);
             var next = line.Length == 0 ? word : line + " " + word;
-            if (line.Length == 0 || k.Measure(next, style, size).Width <= width)
+            if (line.Length == 0 || measure(next) <= width)
             {
                 line = next;
                 continue;
             }
             lines.Add(line);
             line = word;
-            if (lines.Count == max) break;
+            if (lines.Count == key.Max) break;
         }
         bool more = i < words.Length;
         if (!more && line.Length > 0)
         {
-            if (lines.Count < max) lines.Add(line);
+            if (lines.Count < key.Max) lines.Add(line);
             else more = true;
         }
-        if (more && lines.Count > 0) lines[^1] = k.Fit(lines[^1] + " …", style, size, width);
+        if (more && lines.Count > 0) lines[^1] = fit(lines[^1] + " …");
         return Wrapped[key] = lines.ToArray();
     }
 

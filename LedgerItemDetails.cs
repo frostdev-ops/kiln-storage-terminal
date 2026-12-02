@@ -114,7 +114,9 @@ internal static partial class ItemDetails
 /// <summary>
 /// The player's game's texts for items, kept a while: the caption (the game's line under an item's name) and the
 /// description, in the language the game shows. Both are read without waiting (Kiln reads a language's table in the
-/// background on its first use), so a text that is not there yet is asked again a little later. Render thread.
+/// background on its first use), so a text that is not there yet is asked again a little later. A change of the game's
+/// text language (<see cref="Content.TextLanguage"/>) forgets every kept text, so they are read again in the new one.
+/// Render thread.
 /// </summary>
 internal sealed class LedgerItemTexts
 {
@@ -122,14 +124,19 @@ internal sealed class LedgerItemTexts
     private const int MaxEntries = 512;
     private readonly Func<ItemId, string?> _caption;
     private readonly Func<ItemId, string?> _description;
+    private readonly Func<string?> _language;
     private readonly Dictionary<ItemId, Entry> _cache = [];
+    // the language the kept texts are in (null: the game's texts are not available)
+    private string? _cachedIn;
 
     private sealed record Entry(string? Caption, string? Description, long ReadAt);
 
-    internal LedgerItemTexts(Func<ItemId, string?>? caption = null, Func<ItemId, string?>? description = null)
+    internal LedgerItemTexts(Func<ItemId, string?>? caption = null, Func<ItemId, string?>? description = null,
+        Func<string?>? language = null)
     {
         _caption = caption ?? GameCaption;
         _description = description ?? GameDescription;
+        _language = language ?? GameLanguage;
     }
 
     /// <summary>The caption and description of <paramref name="item"/> (the item the game shows), null where it has none or
@@ -137,6 +144,13 @@ internal sealed class LedgerItemTexts
     internal (string? Caption, string? Description) Of(ItemId item, long now)
     {
         if (item.IsNone) return (null, null);
+        var language = Language();
+        if (!string.Equals(language, _cachedIn, StringComparison.Ordinal))
+        {
+            // the player switched the game's language: the kept texts are in the old one
+            _cache.Clear();
+            _cachedIn = language;
+        }
         if (_cache.TryGetValue(item, out var known) &&
             (known.Caption is not null && known.Description is not null || now - known.ReadAt < RetryMs))
             return (known.Caption, known.Description);
@@ -154,6 +168,15 @@ internal sealed class LedgerItemTexts
         catch (KilnUnavailableException) { return null; }
         catch (InvalidOperationException) { return null; }
     }
+
+    private string? Language()
+    {
+        try { return _language(); }
+        catch (KilnUnavailableException) { return null; }
+        catch (InvalidOperationException) { return null; }
+    }
+
+    private static string? GameLanguage() => Content.TextLanguage;
 
     private static string? GameCaption(ItemId item) =>
         Items.TextTags(item) is { Caption: not 0 } tags ? Content.TextIn(tags.Caption, null) : null;

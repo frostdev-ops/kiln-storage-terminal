@@ -76,7 +76,10 @@ with more to a row, List rows are at least 360 units wide and one line (grown wi
 (the one a drag holds it by) sits inside its cell in each view; the picker's names are the views in order; a panel switches
 views and an unknown one is ignored; the Items hints are the same in every view. The choice round trips through the
 client config (`itemsView`, written as its name, Tiles by default and for an unknown value), a change from elsewhere
-applies, and a choice on its way to the file is not taken back by another entry's save. A switch keeps the first item in
+applies, and a choice on its way to the file is not taken back by another entry's save. A pick on the render thread while
+the tick thread raises another entry's change (3000 rounds, the pick timed to land inside the change) ends with the
+screen and the file on the same view every round; 0.8.2's first build lost the pick in some rounds (the screen on the
+old view, the file on the new one). A switch keeps the first item in
 view first (with the same part of its row above the top), scrolls a picked item below the view up to its bottom and one
 above down to its top, leaves the view when the pick is in it or no longer listed, and shows the top of a pick taller than
 the view.
@@ -88,8 +91,10 @@ round trips on stock, chest and backpack rows, and a bad rarity or level range i
 and level line ("Up to Epic · Levels 5–12" for several pieces), the type line (the game's caption, else the category), the
 tags, the count line, markup removed from the game's texts, a tip's description cut at a word, and no ids; names take their
 rarity's colour from Uncommon up; a tip goes under its cell, else over it, else beside it, always inside the window. The game's
-texts not read yet are asked again after 2 seconds (what was read is kept), and the game's item view lines leave out the
-name and repeats.
+texts not read yet are asked again after 2 seconds (what was read is kept), a change of the game's text language reads
+them again (none kept from the old language), and the game's item view lines leave out the name and repeats. A tip's
+wrapped lines are kept per scale, text scale and settings revision: lines wrapped at 80 % are not reused at 100 % (where
+they would be too wide), nor after a font change at the same size.
 
 Not verified offline, only in a game: drawing the three views, the picker and the tooltips (the rarity colour on the
 names, through a theme override of the text's colour token), the game's caption and description in a joined player's
@@ -116,6 +121,10 @@ stack) and never part of a stack onto another item; pieces of one item swap; equ
 planned move is a valid request the host takes as it is; the drop's tip and each answer's message; the carried stack's
 hints. The binding: Kiln 32.11's `MoveWithin` signature binds and calls through, an older `Items` or another signature
 leaves the moves off, and on the Kiln 32.9 the tests build with they are off and say they need 32.11.
+
+Untested until Kiln 0.2.0-dev.32.11 exists: a successful real move. No test has run the ledger's host Rearrange against
+a built Kiln 32.11; the tests build with Kiln 32.9, where the binding finds no `MoveWithin` and the moves are off, so
+the call through to Kiln is tested only with a stand-in `Items` class of 32.11's signature.
 
 Not verified offline, only in a game: Kiln's move itself (host-tested by Kiln only), the drag, Shift-drag, the amount box
 and the controller's carry in the ledger, which empty slots the game's selection still names (Kiln refuses those), and
