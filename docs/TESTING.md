@@ -11,17 +11,26 @@ The unit tests load the mod in Kiln.TestKit and check the relay network, the par
 the four relay looks: their blocks, their cooked model ids, and that each look's flame point sits inside its own amber
 crystal in the glTF. Since 0.7.2 they also check the six recipes in `content/ledger.json`: each unlocks with the
 Alchemist (`"unlock": "base"` from the Alchemist Apprentice Set), keeps its tab and cost, and the relays keep the GUIDs
-their blocks gave them.
+their blocks gave them (the GUIDs Kiln 0.2.0-dev.32.8 logged for 0.7.1's relay recipes).
+
+`kiln lint .` (0.2.0-dev.32.6) reports KL401 "no item" for `kiln-storage-terminal.flame-relay-sconce`, `-brazier` and
+`-hanging` in `content/ledger.json`: those items come from `blocks/relay.json`, which the linter does not read for a data
+pack's names (the stone relay passes only because the code names it). Kiln defines the block items and builds the
+recipes from them in the game, so these three are expected; anything else it reports is not.
 
 ## In the game (0.7.2 recipe unlock)
 
-Use a character that has never picked up Paper, Leather, Bronze Bars, Amber, Wax or Copper Bars (a new character in a
-world that has the Alchemist, for example; free crafting off).
+Use a world that has the Alchemist and a character that has not picked up Paper, Leather, Bronze Bars, Amber, Wax or
+Copper Bars in that world (free crafting off). The game keeps those pickups per world: a character that carries these
+materials in from another world still counts as never having picked them up here, which is how a player carrying 111
+Copper Bars saw none of the recipes with 0.7.1.
 
 1. At the Alchemist, Other Furniture lists the Flamebound Ledger and the four Flame Relay looks, and Resources lists the
-   Ledger Page, next to the Alchemist Apprentice Set. With 0.7.1 that character saw none of them.
-2. Each can be crafted for its usual cost, and asks for nothing more than it did in 0.7.1.
-3. In a world without the Alchemist, none of them is listed anywhere (the Alchemist's own recipes aren't either).
+   Ledger Page, whenever the menu lists the Alchemist Apprentice Set. With 0.7.1 that character saw none of them.
+2. Each can be crafted for its usual cost, with no sheltered spot needed and no wait, as in 0.7.1.
+3. Before the Alchemist is unlocked in a world, none of them is listed, like the Alchemist Apprentice Set.
+4. Dedicated server, 0.7.2 on the server and in the player's game: the same lists in the joined player's game, and
+   crafting gives the item (the server crafts by recipe id, and 0.7.2 keeps every id).
 
 ## In the game (0.7.0 relay looks)
 
