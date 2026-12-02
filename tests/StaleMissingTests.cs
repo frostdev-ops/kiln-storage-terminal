@@ -22,11 +22,20 @@ public sealed class StaleMissingTests
     private static (KilnHarness Kiln, ModHandle Mod) Start()
     {
         var kiln = new KilnHarness();
-        var mod = kiln.Load<KilnStorageTerminalMod>();
-        kiln.Spawned.AddTemplate("Small Chest", TemplateKind.Prop, "Small Chest", SmallChest);
-        kiln.Spawned.AddTemplate("Large Chest", TemplateKind.Prop, "Large Chest", LargeChest);
-        kiln.Step();
-        return (kiln, mod);
+        try
+        {
+            var mod = kiln.Load<KilnStorageTerminalMod>();
+            kiln.Spawned.AddTemplate("Small Chest", TemplateKind.Prop, "Small Chest", SmallChest);
+            kiln.Spawned.AddTemplate("Large Chest", TemplateKind.Prop, "Large Chest", LargeChest);
+            kiln.Step();
+            return (kiln, mod);
+        }
+        catch
+        {
+            // one harness at a time per process: a start that fails must not leave the next test waiting for this one
+            kiln.Dispose();
+            throw;
+        }
     }
 
     // A chest the game loaded from its save: no SpawnTime (so a mark written for it has none either).

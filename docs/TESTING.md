@@ -13,8 +13,15 @@ crystal in the glTF.
 
 Since 0.8.0 they also check the rules behind the screen (LedgerScreenTests): the stock's order and search, the chest
 search and the chest states in words, the foot's message badges, the hint lists per view and device, the tile and slot
-grids, short counts and the split amount. The screen itself is drawn offline with Kiln's UI preview
-(tools/ui-preview in the Kiln repository): the mod's built DLL in a preview scene, with a reading put into its panel.
+grids, short counts, the split amount and that a typed amount moves only on Enter. The screen itself is drawn offline
+with Kiln's UI preview (tools/ui-preview in the Kiln repository): the mod's built DLL in a preview scene, with a reading
+put into its panel.
+
+The manifest needs Kiln 0.2.0-dev.32.9 or newer (`"dependencies": {"kiln": ">=0.2.0-dev.32.9"}`), and Kiln.TestKit's
+loader checks it against the Kiln version of the SDK it comes from. A released SDK knows its version; one packed from an
+unreleased Kiln tree says `0.2.0-dev`, which the floor refuses (every test that loads the mod fails with "needs Kiln
+>=0.2.0-dev.32.9"). Against such a feed run `dotnet test tests -c Release -p:LedgerKilnFloor=false`; release zips are
+packed without that switch.
 
 ## In the game (0.7.0 relay looks)
 
