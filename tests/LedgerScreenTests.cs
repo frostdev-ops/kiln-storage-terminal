@@ -132,6 +132,22 @@ public sealed class LedgerScreenTests
     }
 
     [Fact]
+    public void EmptyBackpackInspectorUsesTheEmblemInsteadOfAnItemZeroImage()
+    {
+        var empty = new BackpackRow(SlotId.Of(new(701), 1), default, 0, default, 0);
+        Assert.Null(TerminalPanel.BagInspectorFace(empty));
+        Assert.Null(TerminalPanel.BagInspectorFace(empty with { Shown = new(99) }));
+    }
+
+    [Fact]
+    public void FilledBackpackInspectorKeepsTheItemsShownFace()
+    {
+        var filled = new BackpackRow(SlotId.Of(new(701), 1), new(7), 3, default, 0);
+        Assert.Equal(new ItemId(7), TerminalPanel.BagInspectorFace(filled));
+        Assert.Equal(new ItemId(99), TerminalPanel.BagInspectorFace(filled with { Shown = new(99) }));
+    }
+
+    [Fact]
     public void UnbindAllSaysHowManyPagesReturn()
     {
         Assert.Equal("Unbind the one bound chest? Its Ledger Page returns to your backpack.", TerminalPanel.UnbindAllQuestion(1, 1));

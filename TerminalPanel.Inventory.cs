@@ -740,11 +740,15 @@ internal sealed partial class TerminalPanel
         _ = ui.InfoTip("Choose how many to withdraw.");
     }
 
+    // A null picture asks UiKit for its emblem; ItemImage(default) is an image of the missing-item placeholder.
+    internal static ItemId? BagInspectorFace(BackpackRow slot) => slot.Item.IsNone ? null : slot.Face;
+
     private void BagInspector(UiDraw ui, UiKit k, UiRect info, BackpackRow slot)
     {
         float x0 = info.X + k.U(35), x1 = info.X + info.Width - k.U(35);
         var empty = slot.Item.IsNone;
-        var top = LedgerLook.InspectorHead(k, info, Ui.ItemImage(empty ? default : slot.Face), $"Backpack · slot {SlotNumber(slot)}", BagLabel(slot));
+        var picture = BagInspectorFace(slot) is { } face ? Ui.ItemImage(face) : null;
+        var top = LedgerLook.InspectorHead(k, info, picture, $"Backpack · slot {SlotNumber(slot)}", BagLabel(slot));
         var bottom = k.InspectorFootBottom(info);
         var bh = k.U(k.Tokens.Metric(UiMetric.ButtonHeight));
         var (bx0, bx1, y) = LedgerLook.BeginBody(k, "##ledger.baginfo", x0, x1, top, bottom - bh - k.U(16));
