@@ -63,8 +63,13 @@
       {
         "guid": "641cf44f-668f-57e5-a39a-1a0eddc6ff2a",
         "name": "kiln-storage-terminal.flamebound-ledger.recipe",
+        "base": "Armor_T1_Grassland_Apprentice_Boots",
+        "unlock": "base",
         "station": "0xc86873f9",
         "menuGroup": "0xc86873f9/a8419106-81c9-46e8-86ea-ef45c884ba21",
+        "fields": {
+          "requiresSheltered": false
+        },
         "inputs": [
           {
             "item": "Material_T4_Paper",
@@ -93,8 +98,13 @@
       {
         "guid": "23755a3c-57e6-5977-bc3c-429ac78296fc",
         "name": "kiln-storage-terminal.ledger-page.recipe",
+        "base": "Armor_T1_Grassland_Apprentice_Boots",
+        "unlock": "base",
         "station": "0xc86873f9",
         "menuGroup": "0xc86873f9/cf73af1a-9618-422f-ba2f-32a332a23787",
+        "fields": {
+          "requiresSheltered": false
+        },
         "inputs": [
           {
             "item": "Material_T4_Paper",
@@ -108,6 +118,130 @@
         "outputs": [
           {
             "item": "kiln-storage-terminal.ledger-page",
+            "count": 1
+          }
+        ]
+      },
+      {
+        "guid": "b9ee38b9-0ef0-597b-99fa-282f7f1cf894",
+        "name": "kiln-storage-terminal.flame-relay.recipe",
+        "base": "Armor_T1_Grassland_Apprentice_Boots",
+        "unlock": "base",
+        "station": "0xc86873f9",
+        "menuGroup": "0xc86873f9/a8419106-81c9-46e8-86ea-ef45c884ba21",
+        "fields": {
+          "requiresSheltered": false
+        },
+        "inputs": [
+          {
+            "item": "Material_T2_Copper_Bar",
+            "count": 2
+          },
+          {
+            "item": "Material_T2_Amber",
+            "count": 2
+          },
+          {
+            "item": "Material_T1_Wax",
+            "count": 1
+          }
+        ],
+        "outputs": [
+          {
+            "item": "kiln-storage-terminal.flame-relay",
+            "count": 1
+          }
+        ]
+      },
+      {
+        "guid": "c78ee952-a2d9-5a3e-9498-f1a2d0d97637",
+        "name": "kiln-storage-terminal.flame-relay-sconce.recipe",
+        "base": "Armor_T1_Grassland_Apprentice_Boots",
+        "unlock": "base",
+        "station": "0xc86873f9",
+        "menuGroup": "0xc86873f9/a8419106-81c9-46e8-86ea-ef45c884ba21",
+        "fields": {
+          "requiresSheltered": false
+        },
+        "inputs": [
+          {
+            "item": "Material_T2_Copper_Bar",
+            "count": 2
+          },
+          {
+            "item": "Material_T2_Amber",
+            "count": 2
+          },
+          {
+            "item": "Material_T1_Wax",
+            "count": 1
+          }
+        ],
+        "outputs": [
+          {
+            "item": "kiln-storage-terminal.flame-relay-sconce",
+            "count": 1
+          }
+        ]
+      },
+      {
+        "guid": "74727122-7140-5efe-a315-b71639c4e47c",
+        "name": "kiln-storage-terminal.flame-relay-brazier.recipe",
+        "base": "Armor_T1_Grassland_Apprentice_Boots",
+        "unlock": "base",
+        "station": "0xc86873f9",
+        "menuGroup": "0xc86873f9/a8419106-81c9-46e8-86ea-ef45c884ba21",
+        "fields": {
+          "requiresSheltered": false
+        },
+        "inputs": [
+          {
+            "item": "Material_T2_Copper_Bar",
+            "count": 2
+          },
+          {
+            "item": "Material_T2_Amber",
+            "count": 2
+          },
+          {
+            "item": "Material_T1_Wax",
+            "count": 1
+          }
+        ],
+        "outputs": [
+          {
+            "item": "kiln-storage-terminal.flame-relay-brazier",
+            "count": 1
+          }
+        ]
+      },
+      {
+        "guid": "493b2d8b-d836-5e01-ac86-6f94334bb8d5",
+        "name": "kiln-storage-terminal.flame-relay-hanging.recipe",
+        "base": "Armor_T1_Grassland_Apprentice_Boots",
+        "unlock": "base",
+        "station": "0xc86873f9",
+        "menuGroup": "0xc86873f9/a8419106-81c9-46e8-86ea-ef45c884ba21",
+        "fields": {
+          "requiresSheltered": false
+        },
+        "inputs": [
+          {
+            "item": "Material_T2_Copper_Bar",
+            "count": 2
+          },
+          {
+            "item": "Material_T2_Amber",
+            "count": 2
+          },
+          {
+            "item": "Material_T1_Wax",
+            "count": 1
+          }
+        ],
+        "outputs": [
+          {
+            "item": "kiln-storage-terminal.flame-relay-hanging",
             "count": 1
           }
         ]

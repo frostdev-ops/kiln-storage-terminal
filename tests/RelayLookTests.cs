@@ -33,13 +33,18 @@ public sealed class RelayLookTests
     {
         var props = Props();
         Assert.Equal(Looks.Select(l => l.Block).Order(), props.Select(p => p.Key).Order());
-        var stone = props["flame-relay"]!["recipe"]!.ToJsonString();
+        // Since 0.7.2 the relays' recipes are in content/ledger.json (a block's recipe can't name the knowledge that
+        // unlocks it): RecipeUnlockTests.
+        var stone = RecipeUnlockTests.Recipe("flame-relay");
         foreach (var (block, surface) in Looks)
         {
             var prop = props[block]!;
             Assert.Equal(surface, (string?)prop["placement"]!["on"]);
             Assert.True((bool)prop["placement"]!["inBase"]!, block);
-            Assert.Equal(stone, prop["recipe"]!.ToJsonString());
+            Assert.Null(prop["recipe"]);
+            var recipe = RecipeUnlockTests.Recipe(block);
+            Assert.Equal(stone["inputs"]!.ToJsonString(), recipe["inputs"]!.ToJsonString());
+            Assert.Equal(stone["menuGroup"]!.ToJsonString(), recipe["menuGroup"]!.ToJsonString());
             Assert.False(string.IsNullOrWhiteSpace((string?)prop["name"]), block);
             Assert.Contains("twelve metres", (string?)prop["description"]);
         }
