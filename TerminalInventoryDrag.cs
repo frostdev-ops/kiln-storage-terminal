@@ -14,11 +14,15 @@ internal sealed class TerminalInventoryDrag
         /// <summary>The item to draw: what the game shows for <see cref="Item"/>.</summary>
         internal ItemId Face => Stock is { } stock ? stock.Icon : Backpack!.Value.Face;
 
-        internal string AmountLabel
+        /// <summary>The held icon's corner: how many go ("1", a backpack stack's count, "Stack" for a stored item's first
+        /// stack), "Split" for a chosen amount; none for a single piece (gear, a tool, a can), which the game draws without a
+        /// count.</summary>
+        internal string? AmountLabel
         {
             get
             {
                 if (Split) return "Split";
+                if (Stock is { Single: true } || Backpack is { } piece && !SlotFlagsOf.ShowsCount(piece.Count, piece.Flags)) return null;
                 if (!WholeStack) return "1";
                 if (Backpack is { } bag) return Math.Min(bag.Count, LedgerItemRequest.MaxQuantity).ToString("N0");
                 // Combined stock does not disclose the size of the first available physical stack.

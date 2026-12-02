@@ -72,8 +72,9 @@ internal sealed partial class TerminalPanel(Func<LedgerRequest, bool> request, F
     private bool LiveWorld() => WorldCheck?.Invoke() ?? (_world == Client.ClientWorldSession && Client.InGame);
 
     /// <summary>A stock row: <see cref="Id"/> is the item moves use, <see cref="Face"/> (0: the item itself) the item the
-    /// game shows for it, whose name and icon the ledger shows.</summary>
-    internal sealed record NamedStock(string Name, uint Id, long Count, uint Face = 0)
+    /// game shows for it, whose name and icon the ledger shows. <see cref="Single"/>: its stacks are single pieces (gear,
+    /// tools, cans), drawn without a count where a slot would show one (0.8.1).</summary>
+    internal sealed record NamedStock(string Name, uint Id, long Count, uint Face = 0, bool Single = false)
     {
         internal string Key { get; } = $"0x{Id:x8}";
         /// <summary>The count as the tile shows it, made with the row (off the draw lock) rather than in every frame.</summary>
@@ -309,7 +310,7 @@ internal sealed partial class TerminalPanel(Func<LedgerRequest, bool> request, F
 
             // Name resolution and sorting can touch all 4,096 rows. Keep the draw lock free until ready to apply: the view in
             // the search and order of now too (made again under the lock only if the player changed them meanwhile).
-            named = snapshot.Rows.Select(row => new NamedStock(ItemName(row.Face), row.Item.Value, row.Count, row.Shown.Value))
+            named = snapshot.Rows.Select(row => new NamedStock(ItemName(row.Face), row.Item.Value, row.Count, row.Shown.Value, row.Single))
                 .OrderBy(row => row.Name, StringComparer.CurrentCultureIgnoreCase).ThenBy(row => row.Id).ToArray();
             view = snapshot.Chest is { } chest ? ChestContents.Of(chest, snapshot.Number) : null;
             shown = View(named, filter, sort);

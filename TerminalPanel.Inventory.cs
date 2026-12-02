@@ -113,11 +113,12 @@ internal sealed partial class TerminalPanel
         _inspectBag = true;
     }
 
-    private static bool CanDeposit(BackpackRow slot) =>
-        !slot.Item.IsNone && slot.Count > 0 && (slot.ItemEntity.IsNone || slot.Stamp != 0);
+    // An equipped item (0.8.1) stays where it is: shown in its slot, never moved by the ledger.
+    internal static bool CanDeposit(BackpackRow slot) =>
+        !slot.Item.IsNone && slot.Count > 0 && !slot.Equipped && (slot.ItemEntity.IsNone || slot.Stamp != 0);
 
     internal static bool Accepts(BackpackRow slot, uint item, int? stackLimit = null) =>
-        slot.Item.IsNone || (slot.Item.Value == item && slot.ItemEntity.IsNone &&
+        slot.Item.IsNone || (slot.Item.Value == item && slot.ItemEntity.IsNone && !slot.Equipped &&
             (stackLimit is null || slot.Count < stackLimit));
 
     private bool CanWithdrawHere(BackpackRow slot, uint item) =>
@@ -331,7 +332,19 @@ internal sealed partial class TerminalPanel
             float w = Math.Max(1, MathF.Floor((width + gap) / columns - gap));
             return new(columns, w, square ? w : height, gap);
         }
+
+        /// <summary>The game's own inventory grid (0.8.1): eight columns, each 8-slot page of the backpack or a chest one row,
+        /// so a slot sits where the game's inventory screen shows it; square cells at most <paramref name="cell"/> wide,
+        /// smaller where the width needs it.</summary>
+        internal static Grid Pages(float width, float cell, float gap)
+        {
+            float w = Math.Max(1, MathF.Floor(Math.Min(cell, (Math.Max(1, width) + gap) / PageSlots - gap)));
+            return new(PageSlots, w, w, gap);
+        }
     }
+
+    /// <summary>The slots of one inventory page, the game's row.</summary>
+    internal const int PageSlots = 8;
 
     private Grid StockGrid(UiKit k, float width)
     {
@@ -339,7 +352,7 @@ internal sealed partial class TerminalPanel
         return Grid.Of(width, k.U(270), Math.Max(h, k.U(74)), k.U(8), square: false);
     }
 
-    private static Grid BagGrid(UiKit k, float width) => Grid.Of(width, k.U(58), 0, k.U(6), square: true);
+    private static Grid BagGrid(UiKit k, float width) => Grid.Pages(width, k.U(58), k.U(6));
 
     // The stock's tiles over the backpack's slots: the backpack takes the rows it needs, up to three (or half the list), and
     // scrolls past them; the stock keeps the rest.
@@ -571,7 +584,8 @@ internal sealed partial class TerminalPanel
             if (k.NavVisible && (!chosen || !_inspectBag)) SelectBag(slot);
             if (HasTopScreen() && ui.KeyPressed(UiKey.GamepadX, claim: true))
             {
-                if (!slot.Item.IsNone) Deposit(slot);
+                if (slot.Equipped) SetMessage(EquippedNote, warning: true);
+                else if (!slot.Item.IsNone) Deposit(slot);
                 else if (_selected != null) Withdraw(_selected, slot);
             }
         }
@@ -585,7 +599,9 @@ internal sealed partial class TerminalPanel
         {
             var inset = side * 0.1f;
             LedgerLook.Item(k, slot.Face, x + inset, y + inset, side - 2 * inset);
-            LedgerLook.Count(k, x1 - k.U(3), y1 - k.U(3), side - k.U(8), slot.Count);
+            if (SlotFlagsOf.ShowsCount(slot.Count, slot.Flags)) LedgerLook.Count(k, x1 - k.U(3), y1 - k.U(3), side - k.U(8), slot.Count);
+            // an equipped item stays in its place, dimmed as the ledger's own moves leave it alone
+            if (slot.Equipped) DimLifted(k, x, y, x1, y1);
         }
         if (rect.Focused) k.Focus(x, y, x1, y1);
 
@@ -609,10 +625,12 @@ internal sealed partial class TerminalPanel
             }
         }
         if ((rect.Hovered || rect.Focused && k.NavVisible) && _mouseDrag.Dragging is null)
-            k.Tip(x, y1 + k.U(4), $"Slot {index + 1}: {BagLabel(slot)}" + (slot.Item.IsNone ? "" : $" · {slot.Count:N0}"),
-                viewport.WindowX + viewport.WindowWidth);
+            k.Tip(x, y1 + k.U(4), $"Slot {index + 1}: {BagLabel(slot)}" + (slot.Item.IsNone ? "" : $" · {slot.Count:N0}") +
+                (slot.Equipped ? " · Equipped: the ledger leaves it in place" : ""), viewport.WindowX + viewport.WindowWidth);
         if (_mouseDrag.Dragging?.Backpack?.Slot == slot.Slot) DimLifted(k, x, y, x1, y1);
     }
+
+    private const string EquippedNote = "Equipped in the game. The ledger leaves equipped items where they are; unequip it to store it.";
 
     private string BagLabel(BackpackRow row) =>
         row.Item.IsNone ? "Empty slot" : _bagNames.TryGetValue(row.Item, out var name) ? name : ItemName(row.Face);
@@ -650,7 +668,7 @@ internal sealed partial class TerminalPanel
                 float side = icon.Right - icon.Left, inset = side * 0.1f;
                 LedgerLook.Slot(k, icon.Left, icon.Top, icon.Right, icon.Bottom, hovered: true, chosen: true);
                 LedgerLook.Item(k, source.Face, icon.Left + inset, icon.Top + inset, side - 2 * inset);
-                LedgerLook.Label(k, icon.Right - k.U(3), icon.Bottom - k.U(3), source.AmountLabel);
+                if (source.AmountLabel is { } amount) LedgerLook.Label(k, icon.Right - k.U(3), icon.Bottom - k.U(3), amount);
             }
         }
         ui.EndChild();
@@ -754,6 +772,7 @@ internal sealed partial class TerminalPanel
         var (bx0, bx1, y) = LedgerLook.BeginBody(k, "##ledger.baginfo", x0, x1, top, bottom - bh - k.U(16));
         y += k.Paragraph(bx0, y, bx1 - bx0, empty
                 ? "Drop a stored item here, or pick one in the ledger and withdraw it into this slot."
+                : slot.Equipped ? EquippedNote
                 : "Deposit it into the bound chests: onto matching stacks first, then into a chest that already holds it.",
             GameTextStyle.UiBody, 24, UiToken.Sub, lineGap: 1.36f) + k.U(UiKit.SectionGapUnits);
         if (!empty)

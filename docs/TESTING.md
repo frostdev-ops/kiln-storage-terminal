@@ -51,7 +51,17 @@ cells sit at their slots with names made once, and the hints for the chest view.
 of a press on the icon or a slot, is held a quarter of its side in from its top-left corner after a press on a tile's name,
 and stays on screen.
 
-Not verified offline, only in a game: drawing the slot grid, the rename box and a held icon, a take moving the items (Kiln's checked
+`BackpackSlotTests` (0.8.1, the owner's backpack): a slot the game left an old item id in at count 0 (`InventorySlot.IsEmpty`)
+is sent as an empty slot and the whole 56-slot backpack decodes as a joined player's client does (a row with an item and no
+count is still refused: what kept joined players' backpacks from arriving since 0.5.0); every slot keeps its place, equipped
+ones flagged; a full backpack of flagged pieces fits Kiln's smallest message limit. The host refuses to deposit a ghost or an
+equipped piece and takes a ghost as an empty target, never an equipped one; the reader's view does the same. Stock and a
+chest's view leave ghosts out and mark single pieces; unknown or equipped flags on stock or chest rows are refused. Single
+pieces have no count plate (a stack of one keeps its "1"), the held icon of one has no count, and the backpack and a chest
+keep the game's eight columns.
+
+Not verified offline, only in a game: drawing the slot grid, the rename box, a held icon and the eight-column backpack,
+which slots the game marks equipped (eternal spells chosen as ammunition, by the owner's report), a take moving the items (Kiln's checked
 moves are not modelled by the kit), Esc / B in the rename box, and typing a nickname with a controller (Steam's keyboard).
 
 ### Collision regression (0.8.0)

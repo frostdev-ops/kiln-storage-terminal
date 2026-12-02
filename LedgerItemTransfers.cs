@@ -7,7 +7,9 @@ internal sealed partial class LedgerCirculation
     internal sealed record ChestPage(ChestBinding Binding, EntityId Owner, IReadOnlyList<InventorySlot> Slots);
     internal sealed record ChestSlot(ChestPage Chest, InventorySlot Slot, int Room, long ChestRoom, bool HasItem);
 
-    // SlotSelection identifies the two action-bar pages, which also report category Generic.
+    // SlotSelection identifies the two action-bar pages, which also report category Generic. Every backpack slot stays, in
+    // page order (the game's rows), equipped ones too (0.8.1: an eternal spell chosen as ammunition is equipped in its slot);
+    // the reader's view shows those where they are and the moves refuse them (Movable, WithdrawTarget).
     [RequiresCapability("kiln.items")]
     private static InventorySlot[]? BackpackSlots(EntityId owner)
     {
@@ -17,7 +19,7 @@ internal sealed partial class LedgerCirculation
             field.Offset < 0 || field.Offset > bytes.Length - 8) return null;
         uint firstBar = BitConverter.ToUInt32(bytes, field.Offset);
         uint secondBar = BitConverter.ToUInt32(bytes, field.Offset + 4);
-        return inventory.Slots.Where(slot => slot.Category == InventoryCategory.Generic && !slot.IsEquipped &&
+        return inventory.Slots.Where(slot => slot.Category == InventoryCategory.Generic &&
             slot.Slot.Inventory.Value != firstBar && slot.Slot.Inventory.Value != secondBar).ToArray();
     }
 
@@ -146,9 +148,11 @@ internal sealed partial class LedgerCirculation
         Movable(slot) && slot.Item == req.Item && slot.Count == req.SeenCount - moved &&
         slot.ItemEntity == req.ItemEntity && slot.Ref.Entity.Serial == req.Stamp;
 
+    // An empty target is any IsEmpty slot, one the game left an old item id in at count 0 too (Kiln's checked move witnesses
+    // it as empty, as the game counts it).
     internal static bool WithdrawTarget(LedgerItemRequest req, InventorySlot slot, int moved) =>
         slot.Count == (long)req.SeenCount + moved &&
-        (slot.IsEmpty || slot.Item == req.Item && !slot.IsGear && slot.ItemEntity.IsNone);
+        (slot.IsEmpty || slot.Item == req.Item && !slot.IsGear && slot.ItemEntity.IsNone && !slot.IsEquipped);
 
     // One stack of one bound chest to the backpack (0.8.1): the slot the reader saw, if it still holds that item; one item
     // or, for Quantity 0, the whole stack as it is now. The game puts it where it fits, as a withdrawal without a slot.

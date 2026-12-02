@@ -562,7 +562,7 @@ internal sealed partial class TerminalPanel
         {
             var inset = side * 0.1f;
             LedgerLook.Item(k, cell.Row.Face, x + inset, y + inset, side - 2 * inset);
-            LedgerLook.Count(k, x1 - k.U(3), y1 - k.U(3), side - k.U(8), cell.Row.Count);
+            if (SlotFlagsOf.ShowsCount(cell.Row.Count, cell.Row.Flags)) LedgerLook.Count(k, x1 - k.U(3), y1 - k.U(3), side - k.U(8), cell.Row.Count);
         }
         if (rect.Focused) k.Focus(x, y, x1, y1);
         if (cell is not null && (rect.Hovered || rect.Focused && k.NavVisible)) k.Tip(x, y1 + k.U(4), cell.Tip, right);
