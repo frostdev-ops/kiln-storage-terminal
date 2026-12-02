@@ -46,9 +46,12 @@ ledger whose bindings hold an empty, untrimmed, control-character or over-long n
 host's checks for Rename and for a take from a chest are tested as far as the kit goes (no base service): the reader's own
 visit, its request order and the change window. The screen's rules: the Chests search matches a chest's own name or its
 nickname, a chest's slots are read once per pick after the host's 350 ms reading limit and a 200 ms settle (a reading that
-comes back without them is not repeated), cells sit at their slots with names made once, and the hints for the chest view.
+comes back without them is not repeated, and a chest picked or shown again is read again before its old slots are offered),
+cells sit at their slots with names made once, and the hints for the chest view. A drag's held icon keeps the grab point
+of a press on the icon or a slot, is held a quarter of its side in from its top-left corner after a press on a tile's name,
+and stays on screen.
 
-Not verified offline, only in a game: drawing the slot grid and the rename box, a take moving the items (Kiln's checked
+Not verified offline, only in a game: drawing the slot grid, the rename box and a held icon, a take moving the items (Kiln's checked
 moves are not modelled by the kit), Esc / B in the rename box, and typing a nickname with a controller (Steam's keyboard).
 
 ### Collision regression (0.8.0)

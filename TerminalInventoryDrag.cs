@@ -40,9 +40,14 @@ internal sealed class TerminalInventoryDrag
             point.X >= Left && point.X < Right && point.Y >= Top && point.Y < Bottom;
     }
 
+    /// <summary>How far in from its top-left corner the held icon is held when the press was not on it (a tile's name):
+    /// a quarter of its side, so the cursor is on the icon and its count plate shows.</summary>
+    internal const float GrabInset = 0.25f;
+
     private Source? _source;
     private Vector2 _press;
     private Area _slot;
+    private Vector2 _grab;
     private uint? _currentReading;
     private bool _held;
     private Modifier _modifier;
@@ -78,6 +83,7 @@ internal sealed class TerminalInventoryDrag
         if (!_held || _source is not null || source.Reading != _currentReading || Pointer is not { } at) return;
         _press = at;
         _slot = slot;
+        _grab = GrabOffset(at, slot);
         _modifier = modifier;
         _source = source with
         {
@@ -86,14 +92,24 @@ internal sealed class TerminalInventoryDrag
         };
     }
 
+    /// <summary>Where in the held icon (a square of the source's height at its left: a slot, or a tile's icon) the cursor holds
+    /// it: where the press landed when that was on the icon, else <see cref="GrabInset"/> of its side in from its top-left
+    /// corner (a press on a tile's name), so the icon is always under the cursor.</summary>
+    internal static Vector2 GrabOffset(Vector2 press, Area slot)
+    {
+        float side = Math.Min(slot.Right - slot.Left, slot.Bottom - slot.Top);
+        var offset = press - new Vector2(slot.Left, slot.Top);
+        return offset.X >= 0 && offset.X < side && offset.Y >= 0 && offset.Y < side ? offset : new Vector2(side * GrabInset);
+    }
+
     internal Area? PreviewBounds(Area viewport)
     {
         if (!_dragging || _released || Pointer is not { } at) return null;
         float side = Math.Min(Math.Min(_slot.Right - _slot.Left, _slot.Bottom - _slot.Top),
             Math.Min(viewport.Right - viewport.Left, viewport.Bottom - viewport.Top));
         if (side <= 0) return null;
-        float left = Math.Clamp(_slot.Left + (at.X - _press.X), viewport.Left, viewport.Right - side);
-        float top = Math.Clamp(_slot.Top + (at.Y - _press.Y), viewport.Top, viewport.Bottom - side);
+        float left = Math.Clamp(at.X - _grab.X, viewport.Left, viewport.Right - side);
+        float top = Math.Clamp(at.Y - _grab.Y, viewport.Top, viewport.Bottom - side);
         return new(left, top, left + side, top + side);
     }
 

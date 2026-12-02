@@ -299,6 +299,42 @@ public sealed class TerminalInventoryUiTests
     }
 
     [Fact]
+    public void IconGrabbedByATilesNameIsHeldNearItsCornerAndStaysOnScreen()
+    {
+        var drag = new TerminalInventoryDrag();
+        TerminalInventoryDrag.Area viewport = new(8, 8, 900, 500);
+        // a stored item's tile, 270 by 80: the held icon is the 80 square at its left
+        TerminalInventoryDrag.Area tile = new(100, 40, 370, 120);
+        drag.Update(new(260, 70), true, 9, 4);
+        drag.Begin(new(9, false, new TerminalPanel.NamedStock("Amber", 7, 200), null), tile);
+        drag.Update(new(400, 300), true, 9, 4);
+        // the cursor a quarter of the icon in from its top-left corner, not 160 px right of where the icon was
+        var held = drag.PreviewBounds(viewport)!.Value;
+        Assert.Equal(new TerminalInventoryDrag.Area(380, 280, 460, 360), held);
+        Assert.True(held.Contains(new(400, 300)));
+        // kept on screen at the edges
+        drag.Update(new(899, 499), true, 9, 4);
+        Assert.Equal(new TerminalInventoryDrag.Area(820, 420, 900, 500), drag.PreviewBounds(viewport));
+        drag.Update(new(0, 0), true, 9, 4);
+        Assert.Equal(new TerminalInventoryDrag.Area(8, 8, 88, 88), drag.PreviewBounds(viewport));
+    }
+
+    [Theory]
+    [InlineData(130, 100, 30, 60)]   // on a tile's icon: where it was pressed
+    [InlineData(100, 40, 0, 0)]      // the icon's corner
+    [InlineData(179, 119, 79, 79)]   // the icon's last pixel
+    [InlineData(180, 70, 20, 20)]    // just right of the icon: a quarter in
+    [InlineData(360, 110, 20, 20)]   // the tile's far end
+    public void TheHeldIconKeepsAGrabOnItAndHoldsAnyOtherNearItsCorner(float x, float y, float dx, float dy)
+    {
+        TerminalInventoryDrag.Area tile = new(100, 40, 370, 120);
+        Assert.Equal(new System.Numerics.Vector2(dx, dy), TerminalInventoryDrag.GrabOffset(new(x, y), tile));
+        // a slot is all icon: every press keeps its place
+        TerminalInventoryDrag.Area slot = new(100, 40, 156, 96);
+        Assert.Equal(new System.Numerics.Vector2(48, 3), TerminalInventoryDrag.GrabOffset(new(148, 43), slot));
+    }
+
+    [Fact]
     public void HeldIconUsesTheGrabbedItemAndOnlyClaimsAKnownQuantity()
     {
         var bag = new BackpackRow(SlotId.Of(new(701), 2), new(71), 37, default, 0);

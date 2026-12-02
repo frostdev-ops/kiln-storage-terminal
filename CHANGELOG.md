@@ -5,6 +5,7 @@
 - Show a picked bound chest's own items on the Chests tab: a grid of its slots, empty ones included, read each time the chest is picked or shown again. Click a stack to take one item into the backpack; Shift-click, or the controller's left face button, takes the whole stack. Moves go through Kiln's checked moves on the host, as the Items tab's do.
 - Add **Rename** for bound chests: a nickname that only the ledger shows, saved with the binding in the ledger. The chest keeps its own name in the game, and the ledger shows that name under the nickname. Clear the nickname to show the chest's own name again. Search on the Chests tab finds a chest by either name. Renaming needs base-edit permission, as binding does.
 - Keep Quick stack, Take all and Unbind as before.
+- Keep a dragged item's icon under the cursor. A drag that starts on a tile's name now holds the icon a quarter of its size in from its top-left corner, instead of leaving it where the tile's icon was; a drag that starts on the icon or a backpack slot keeps its grab point.
 - Change the ledger's network messages (channel version 9): the host and every player need 0.8.1. Bindings saved by earlier versions load unchanged, without nicknames.
 
 ## 0.8.0
