@@ -120,8 +120,10 @@ internal static class SlotFlagsOf
 
 /// <summary>One item of the bound chests. <see cref="Shown"/> is the item the game shows for it (a building shape as its
 /// Construction Hammer, a brush as its Decay or Overgrowth Tool), none when it is the item itself. <see cref="Flags"/>: only
-/// <see cref="SlotFlags.Single"/>, when its stacks are single pieces (0.8.1).</summary>
-internal readonly record struct StockRow(ItemId Item, long Count, ItemId Shown = default, SlotFlags Flags = SlotFlags.None)
+/// <see cref="SlotFlags.Single"/>, when its stacks are single pieces (0.8.1). <see cref="Look"/>: its category, highest
+/// rarity and level range over its stacks (0.8.2).</summary>
+internal readonly record struct StockRow(ItemId Item, long Count, ItemId Shown = default, SlotFlags Flags = SlotFlags.None,
+    ItemLook Look = default)
 {
     internal ItemId Face => Shown.IsNone ? Item : Shown;
     internal bool Single => (Flags & SlotFlags.Single) != 0;
@@ -139,9 +141,10 @@ internal readonly record struct BindingRow(Guid Id, string Name, bool Present, b
 }
 
 /// <summary>One stack in a bound chest (0.8.1): its place among the chest's slots, the slot a take names, the item and its
-/// count, the item the game shows for it (see <see cref="StockRow"/>) and whether it is a single piece.</summary>
+/// count, the item the game shows for it (see <see cref="StockRow"/>), whether it is a single piece and, since 0.8.2, its
+/// look (<see cref="ItemLook"/>: category, rarity, level).</summary>
 internal readonly record struct ChestSlotRow(ushort Position, SlotId Slot, ItemId Item, int Count, ItemId Shown = default,
-    SlotFlags Flags = SlotFlags.None)
+    SlotFlags Flags = SlotFlags.None, ItemLook Look = default)
 {
     internal ItemId Face => Shown.IsNone ? Item : Shown;
 }
@@ -152,12 +155,13 @@ internal sealed record ChestView(Guid Binding, ushort Slots, ChestSlotRow[] Rows
 {
     internal const int MaxSlots = 512;
     internal const int HeaderBytes = 1 + 2 + 2;
-    internal const int RowBytes = 2 + 8 + 4 + 4 + 4 + 1;
+    internal const int RowBytes = 2 + 8 + 4 + 4 + 4 + 1 + ItemLook.Bytes;
     internal int Bytes => HeaderBytes + Rows.Length * RowBytes;
 
     /// <summary>A chest's view from its inventory: its ordinary slots in order (at most <see cref="MaxSlots"/>), the filled
     /// ones as rows (a slot the game keeps an old item id in at count 0 is empty, as Kiln's IsEmpty says).</summary>
-    internal static ChestView Of(Guid binding, IEnumerable<InventorySlot> slots, Func<ItemId, ItemId>? shown = null)
+    internal static ChestView Of(Guid binding, IEnumerable<InventorySlot> slots, Func<ItemId, ItemId>? shown = null,
+        Func<ItemId, ItemInfo?>? catalog = null)
     {
         var rows = new List<ChestSlotRow>();
         ushort position = 0;
@@ -169,7 +173,7 @@ internal sealed record ChestView(Guid Binding, ushort Slots, ChestSlotRow[] Rows
             {
                 var face = shown?.Invoke(slot.Item) ?? default;
                 rows.Add(new(position, slot.Slot, slot.Item, slot.Count, face == slot.Item ? default : face,
-                    SlotFlagsOf.Of(slot) & SlotFlags.Single));
+                    SlotFlagsOf.Of(slot) & SlotFlags.Single, ItemLook.Of(slot, catalog)));
             }
             position++;
         }
@@ -201,8 +205,8 @@ internal sealed record StockSnapshot(uint Number, StockStatus Status, StockRow[]
     internal const int MaxNameBytes = 80;
     // 0.8.1: the named chest's binding (16 bytes, empty for none) and each binding's nickname.
     internal const int HeaderBytes = 42;
-    // 0.8.1: each row's flags (one byte).
-    internal const int RowBytes = 17;
+    // 0.8.1: each row's flags (one byte); 0.8.2: its look (four).
+    internal const int RowBytes = 17 + ItemLook.Bytes;
     internal const int MaxBytes = (HeaderBytes + MaxRows * RowBytes + MaxBindings * (27 + 2 * MaxNameBytes) +
         MaxBindings * (2 + LedgerNames.MaxNicknameBytes) + ChestView.HeaderBytes + ChestView.MaxSlots * ChestView.RowBytes + 3) & ~3;
 
@@ -224,11 +228,18 @@ internal sealed record StockSnapshot(uint Number, StockStatus Status, StockRow[]
         {
             w.Bool(view.TooLarge).UInt16(view.Slots).UInt16(checked((ushort)view.Rows.Length));
             foreach (var slot in view.Rows)
+            {
                 w.UInt16(slot.Position).UInt64(slot.Slot.Value).UInt32(slot.Item.Value).Int32(slot.Count).UInt32(slot.Shown.Value)
                     .Byte((byte)slot.Flags);
+                slot.Look.Encode(w);
+            }
         }
         w.UInt16(checked((ushort)Rows.Length));
-        foreach (var row in Rows) w.UInt32(row.Item.Value).Int64(row.Count).UInt32(row.Shown.Value).Byte((byte)row.Flags);
+        foreach (var row in Rows)
+        {
+            w.UInt32(row.Item.Value).Int64(row.Count).UInt32(row.Shown.Value).Byte((byte)row.Flags);
+            row.Look.Encode(w);
+        }
     }
 
     public static StockSnapshot Decode(ref NetReader r)
@@ -276,7 +287,7 @@ internal sealed record StockSnapshot(uint Number, StockStatus Status, StockRow[]
         var rows = new StockRow[count];
         for (var i = 0; i < rows.Length; i++)
         {
-            var row = new StockRow(new ItemId(r.UInt32()), r.Int64(), new ItemId(r.UInt32()), (SlotFlags)r.Byte());
+            var row = new StockRow(new ItemId(r.UInt32()), r.Int64(), new ItemId(r.UInt32()), (SlotFlags)r.Byte(), ItemLook.Decode(ref r));
             if (row.Item.IsNone || row.Count <= 0 || row.Shown == row.Item || (row.Flags & ~SlotFlags.Single) != 0)
                 throw new NetFormatException("Invalid ledger entry.");
             rows[i] = row;
@@ -302,7 +313,7 @@ internal sealed record StockSnapshot(uint Number, StockStatus Status, StockRow[]
         for (var i = 0; i < rows.Length; i++)
         {
             var row = new ChestSlotRow(r.UInt16(), new SlotId(r.UInt64()), new ItemId(r.UInt32()), r.Int32(), new ItemId(r.UInt32()),
-                (SlotFlags)r.Byte());
+                (SlotFlags)r.Byte(), ItemLook.Decode(ref r));
             if (row.Position >= slots || (i > 0 && row.Position <= rows[i - 1].Position) || row.Slot.IsNone || row.Item.IsNone ||
                 row.Count <= 0 || row.Shown == row.Item || (row.Flags & ~SlotFlags.Single) != 0)
                 throw new NetFormatException("Invalid chest slot.");
@@ -330,7 +341,7 @@ internal sealed record StockSnapshot(uint Number, StockStatus Status, StockRow[]
 
     internal static StockSnapshot FromStock(uint number, IReadOnlyDictionary<ItemId, long> stock, int byteLimit,
         BindingRow[] bindings, bool canBind, StockStatus status, Func<ItemId, ItemId>? shown = null, ChestView? chest = null,
-        IReadOnlySet<ItemId>? singles = null)
+        IReadOnlySet<ItemId>? singles = null, IReadOnlyDictionary<ItemId, ItemLook>? looks = null)
     {
         var limit = Math.Min(byteLimit, MaxBytes) & ~3;
         var packet = new StockSnapshot(number, status, [], bindings, canBind) { Chest = chest };
@@ -365,7 +376,7 @@ internal sealed record StockSnapshot(uint Number, StockStatus Status, StockRow[]
             if (rows.Count >= MaxRows) return packet with { Status = StockStatus.TooLarge };
             var face = shown?.Invoke(item) ?? default;
             rows.Add(new(item, count, face == item ? default : face,
-                singles?.Contains(item) == true ? SlotFlags.Single : SlotFlags.None));
+                singles?.Contains(item) == true ? SlotFlags.Single : SlotFlags.None, looks?.GetValueOrDefault(item) ?? default));
         }
         if (header.Length + rows.Count * RowBytes > limit && packet.Chest is { Rows.Length: > 0 } view)
         {

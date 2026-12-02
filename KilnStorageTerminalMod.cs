@@ -7,6 +7,7 @@ public sealed class KilnStorageTerminalMod : Mod
     private readonly LedgerCirculation _ledger = new();
     private readonly RelayFlame _flame = new();
     private LedgerParticleView? _particles;
+    private LedgerViewSettings? _views;
     private NetChannel? _channel;
     private TerminalPanel? _terminal;
     private LedgerOpened? _clientVisit;
@@ -19,7 +20,8 @@ public sealed class KilnStorageTerminalMod : Mod
         LedgerCirculation.Log = Log;
         // "8" (0.6.0): bindings say when their chest is missing, readings carry the host's rules and the shown item.
         // "9" (0.8.1): a reading can carry one bound chest's stacks, bindings carry nicknames, a take names one chest slot.
-        _channel = Network.Channel("kiln-storage-terminal:ledger", "9", maxMessageBytes: StockSnapshot.MaxBytes)
+        // "10" (0.8.2): stock, chest and backpack rows carry the item's look (category, rarity, level) for tips and the inspector.
+        _channel = Network.Channel("kiln-storage-terminal:ledger", "10", maxMessageBytes: StockSnapshot.MaxBytes)
             .Register<LedgerRequest>((q, ctx) => _ = ReplyStock(ctx, q.Visit, () => Read(ctx.Player, q, ctx.Channel.MaxMessageBytes)), NetDirection.ToServer)
             .Register<LedgerItemRequest>((q, ctx) => _ = ReplyStock(ctx, q.Visit, () => _ledger.TransferItem(ctx.Player, q, ctx.Channel.MaxMessageBytes)), NetDirection.ToServer)
             .Register<LedgerRangeRequest>((q, ctx) => _ = ReplyRange(ctx, q), NetDirection.ToServer)
@@ -32,10 +34,12 @@ public sealed class KilnStorageTerminalMod : Mod
         Context.Tick.Pre += TickFlame;
         if (Client.IsClient)
         {
-            _particles = new(Config.Register<LedgerClientSettings>(ConfigKind.Client));
+            var settings = Config.Register<LedgerClientSettings>(ConfigKind.Client);
+            _particles = new(settings);
+            _views = new(settings, Context.Scheduler.Post);
             Client.Tick += _particles.Tick;
             _terminal = new TerminalPanel(Request, RequestRange, RequestItem, () => _particles?.Visible ?? true,
-                () => Context.Scheduler.Post(() => _particles?.Toggle()));
+                () => Context.Scheduler.Post(() => _particles?.Toggle()), _views);
             _terminal.Start();
         }
         Log.Info("Flamebound Ledger loaded.");
@@ -207,6 +211,8 @@ public sealed class KilnStorageTerminalMod : Mod
             particles.Dispose();
             _particles = null;
         }
+        _views?.Dispose();
+        _views = null;
         _channel?.Dispose();
     }
 }

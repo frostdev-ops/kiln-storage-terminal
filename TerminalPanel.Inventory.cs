@@ -3,13 +3,18 @@ using Kiln;
 
 namespace KilnStorageTerminal;
 
-// The Items tab: the stock of the bound chests as tiles (icon, name, count) over the backpack's slots, the search line (a
-// search box, the order, the letter search for a controller), drag and drop between them, and the inspector of what is
-// picked. Moves go through the host's checked moves (LedgerItemTransfers), as in 0.7.
+// The Items tab: the stock of the bound chests over the backpack's slots, the search line (a search box, the order, the view,
+// the letter search for a controller), drag and drop between them, and the inspector of what is picked. Moves go through the
+// host's checked moves (LedgerItemTransfers), as in 0.7. Since 0.8.2 the stock shows as tiles (icon, name, count), icons (the
+// game's slots, the name in the tip) or a list (compact rows), each player's choice; the backpack keeps the game's eight
+// columns in every view. Tips and the inspector say what the game's item view says: rarity, level, the line under the name,
+// tags and the description.
 internal sealed partial class TerminalPanel
 {
     private const int SortByName = 0, SortByCount = 1;
     private static readonly IReadOnlyList<string> Sorts = ["By name", "Most first"];
+    /// <summary>The view picker's choices, in <see cref="LedgerItemsView"/>'s order.</summary>
+    internal static readonly IReadOnlyList<string> ViewNames = ["Tiles", "Icons", "List"];
     // The host may deliver the two messages for a reading in either order.
     private uint? _readingNumber;
     private BackpackSnapshot? _backpack;
@@ -28,6 +33,25 @@ internal sealed partial class TerminalPanel
     private string? _jumpTo;
     private string[] _letters = [];
     private (int First, int Last) _stockShown = (-1, -1);
+    // the stored items' view when the mod gives no settings (tests, an offline render)
+    private LedgerItemsView _itemsView = LedgerItemsView.Tiles;
+    private readonly LedgerItemTexts _texts = new();
+    private readonly LedgerGameView _gameView = new();
+    // where tips may go: the screen's content area this frame
+    private UiRect _tipArea;
+
+    /// <summary>How the stored items show (0.8.2): the player's choice, kept in the client config.</summary>
+    internal LedgerItemsView ItemsView => views?.ItemsView ?? _itemsView;
+
+    /// <summary>Shows the stored items as <paramref name="view"/> and keeps it; the picked item (else the first in view)
+    /// stays in view.</summary>
+    internal void SetItemsView(LedgerItemsView view)
+    {
+        if (!Enum.IsDefined(view) || view == ItemsView) return;
+        if (views is { } settings) settings.SetItemsView(view);
+        else _itemsView = view;
+        _stockScroll.Reveal(_selected?.Id);
+    }
 
     private bool BagMatchesReading => _backpack is { } bag && bag.Number == _readingNumber;
     private bool CanMoveItem => _ready && !_stale && !_oversized && _pending is null &&
@@ -171,8 +195,8 @@ internal sealed partial class TerminalPanel
     // The search line: the search box, the order, and the letter search for a controller.
     private void DrawSearchLine(UiDraw ui, UiKit k, UiRect s)
     {
-        float gap = k.U(12), sortW = k.U(196), keysW = LedgerLook.ButtonWidth(k, "Results", 130);
-        float fieldRight = s.X + s.Width - sortW - keysW - 2 * gap;
+        float gap = k.U(12), sortW = k.U(196), viewW = k.U(150), keysW = LedgerLook.ButtonWidth(k, "Results", 130);
+        float fieldRight = s.X + s.Width - sortW - viewW - keysW - 3 * gap;
         // Ctrl+F, or the hint, focuses the box (the kit's own find keys stay off: Y splits a focused stack)
         if (HasTopScreen() && (_focusSearch || (ui.HeldMods & KeyMods.Ctrl) != 0 && ui.KeyPressed(UiKey.F))) ui.FocusKeyboardHere();
         _focusSearch = false;
@@ -181,6 +205,11 @@ internal sealed partial class TerminalPanel
         ui.PlaceNextWidget(fieldRight + gap, s.Y, fieldRight + gap + sortW, s.Y + s.Height);
         var sort = _sort;
         if (ui.Dropdown("##ledger.sort", ref _sort, Sorts) && sort != _sort) FilterItems();
+        float vx = fieldRight + 2 * gap + sortW;
+        ui.PlaceNextWidget(vx, s.Y, vx + viewW, s.Y + s.Height);
+        int view = (int)ItemsView;
+        if (ui.Dropdown("##ledger.view", ref view, ViewNames) && view != (int)ItemsView) SetItemsView((LedgerItemsView)view);
+        _ = ui.InfoTip("How the stored items show: Tiles, Icons or List. Kept for the next time you open a ledger.");
         ui.PlaceNextWidget(s.X + s.Width - keysW, s.Y, s.X + s.Width, s.Y + s.Height);
         if (ui.ActionButton(_searchKeys ? "Results###ledger.letters" : "Letters###ledger.letters", UiButtonKind.Secondary,
                 new UiWidgetOptions { Compact = true }))
@@ -346,10 +375,33 @@ internal sealed partial class TerminalPanel
     /// <summary>The slots of one inventory page, the game's row.</summary>
     internal const int PageSlots = 8;
 
-    private Grid StockGrid(UiKit k, float width)
+    private static Grid StockGrid(UiKit k, float width, LedgerItemsView view) => StockGridOf(view, width, k.U(1),
+        k.LineHeight(GameTextStyle.UiListName, 22) * k.TextGrow, k.LineHeight(GameTextStyle.UiControl, 19) * k.TextGrow);
+
+    /// <summary>The stored items' grid in a view (0.8.2), <paramref name="u"/> pixels a unit, the name's and the count's line
+    /// heights: Tiles as in 0.8.0 (at least 270 units wide, two lines of text tall), Icons the game's square slots (at most
+    /// 64 units), List compact rows (at least 360 units wide, one line tall).</summary>
+    internal static Grid StockGridOf(LedgerItemsView view, float width, float u, float nameH, float countH) => view switch
     {
-        var h = k.U(20) + (k.LineHeight(GameTextStyle.UiListName, 22) + k.LineHeight(GameTextStyle.UiControl, 19)) * k.TextGrow;
-        return Grid.Of(width, k.U(270), Math.Max(h, k.U(74)), k.U(8), square: false);
+        LedgerItemsView.Icons => Grid.Of(width, 64 * u, 0, 8 * u, square: true),
+        LedgerItemsView.List => Grid.Of(width, 360 * u, Math.Max(44 * u, Math.Max(nameH, countH) + 14 * u), 4 * u, square: false),
+        _ => Grid.Of(width, 270 * u, Math.Max(20 * u + nameH + countH, 74 * u), 8 * u, square: false)
+    };
+
+    /// <summary>Where a stored item's icon is drawn in its cell (x, y) in a view: a tile's well, an icon's whole slot, a list
+    /// row's small slot at its left. A drag holds the item by this icon.</summary>
+    internal static TerminalInventoryDrag.Area StockIcon(LedgerItemsView view, float x, float y, Grid g, float u)
+    {
+        switch (view)
+        {
+            case LedgerItemsView.Icons:
+                return new(x, y, x + g.CellW, y + g.CellH);
+            case LedgerItemsView.List:
+                float side = Math.Max(1, g.CellH - 10 * u), lx = x + 6 * u, ly = y + (g.CellH - side) / 2;
+                return new(lx, ly, lx + side, ly + side);
+            default:
+                return StockWell(x, y, g.CellH, 9 * u, 3 * u, 58 * u);
+        }
     }
 
     private static Grid BagGrid(UiKit k, float width) => Grid.Pages(width, k.U(58), k.U(6));
@@ -408,9 +460,10 @@ internal sealed partial class TerminalPanel
             return;
         }
         var c = ui.Cursor;
-        var grid = StockGrid(k, c.WindowWidth - k.U(14));
+        var view = ItemsView;
+        var grid = StockGrid(k, c.WindowWidth - k.U(14), view);
         _stockShown = DrawGrid(ui, k, _filtered.Length, grid, "stock", _stockScroll, i => _filtered[i].Id,
-            (i, x, y, jump) => DrawStockTile(ui, k, _filtered[i], x, y, grid, jump));
+            (i, x, y, jump) => DrawStockCell(ui, k, _filtered[i], x, y, grid, jump, view));
     }
 
     private void DrawStockEmpty(UiKit k, UiRect area)
@@ -471,7 +524,7 @@ internal sealed partial class TerminalPanel
         if (count <= 0 || origin.WindowHeight <= 0) return (-1, -1);
         float pitch = g.Pitch;
         int rows = g.Rows(count);
-        var target = scroll.ScrollTarget(count, g.Columns, pitch, keyAt);
+        var target = scroll.ScrollTarget(count, g.Columns, pitch, keyAt, origin.ScrollY, origin.WindowHeight, g.CellH);
         var scrollMax = Math.Max(0, g.Height(rows) - origin.WindowHeight);
         var visibleScroll = Math.Clamp(target ?? origin.ScrollY, 0, scrollMax);
         if (Math.Abs(visibleScroll - origin.ScrollY) >= .5f)
@@ -512,7 +565,9 @@ internal sealed partial class TerminalPanel
         return lastFull < firstFull ? (firstFull, firstFull) : (firstFull, lastFull);
     }
 
-    private void DrawStockTile(UiDraw ui, UiKit k, NamedStock item, float x, float y, Grid g, bool jump)
+    // One stored item in the view the player picked: its hit area, picking, the drag and its gestures as in every view, then
+    // its look (a tile, an icon, a list row) and the tip.
+    private void DrawStockCell(UiDraw ui, UiKit k, NamedStock item, float x, float y, Grid g, bool jump, LedgerItemsView view)
     {
         float x1 = x + g.CellW, y1 = y + g.CellH;
         using var id = ui.Id(item.Key);
@@ -525,24 +580,124 @@ internal sealed partial class TerminalPanel
         }
         // the d-pad picks as it moves, as Kiln's lists do
         else if (rect.Focused && k.NavVisible && (!chosen || _inspectBag)) SelectStock(item);
-        var icon = StockWell(k, x, y, g);
+        var icon = StockIcon(view, x, y, g, k.U(1));
         HandleStockSlot(ui, item, rect, icon);
         if (!rect.Visible) return;
 
-        var fill = k.Tile(x, y, x1, y1, chosen, rect);
+        switch (view)
+        {
+            case LedgerItemsView.Icons:
+                LedgerLook.Slot(k, x, y, x1, y1, rect.Hovered && _mouseDrag.Dragging is null, chosen);
+                LedgerLook.Item(k, item.Icon, x + g.CellW * 0.1f, y + g.CellH * 0.1f, g.CellW * 0.8f);
+                if (SlotFlagsOf.ShowsCount(item.Count, item.Single ? SlotFlags.Single : SlotFlags.None))
+                    LedgerLook.Count(k, x1 - k.U(3), y1 - k.U(3), g.CellW - k.U(8), item.Count);
+                if (rect.Focused) k.Focus(x, y, x1, y1);
+                break;
+            case LedgerItemsView.List:
+                DrawStockRow(k, item, x, y, x1, g, chosen, rect, icon);
+                break;
+            default:
+                DrawStockTile(k, item, x, y, x1, g, chosen, rect, icon);
+                break;
+        }
+        // the tip on the pointer; with a controller only where the name is not shown (the inspector has the picked one)
+        if (_mouseDrag.Dragging is null && (rect.Hovered || view == LedgerItemsView.Icons && rect.Focused && k.NavVisible))
+            LedgerLook.ItemTip(k, StockTip(item), x, y, x1, y1, _tipArea);
+        if (_mouseDrag.Dragging?.Stock?.Id == item.Id) DimLifted(k, x, y, x1, y1);
+    }
+
+    // Tiles (0.8.0): the icon in its well, the name and the count beside it.
+    private static void DrawStockTile(UiKit k, NamedStock item, float x, float y, float x1, Grid g, bool chosen, UiItem rect,
+        TerminalInventoryDrag.Area icon)
+    {
+        var fill = k.Tile(x, y, x1, y + g.CellH, chosen, rect);
         float wx = icon.Left, wy = icon.Top, well = icon.Right - icon.Left;
         LedgerLook.Slot(k, wx, wy, wx + well, wy + well, hovered: false);
         LedgerLook.Item(k, item.Icon, wx + well * 0.08f, wy + well * 0.08f, well * 0.84f);
         float tx = wx + well + k.U(14), right = x1 - k.U(14);
         float nameH = k.LineHeight(GameTextStyle.UiListName, 22) * k.TextGrow, countH = k.LineHeight(GameTextStyle.UiControl, 19) * k.TextGrow;
         float ty = y + (g.CellH - nameH - countH) / 2;
-        var name = k.Fit(item.Name, GameTextStyle.UiListName, 22, Math.Max(k.U(20), right - tx));
-        k.Text(tx, ty, name, GameTextStyle.UiListName, 22, fill ? UiToken.FocusInk : UiToken.Ink);
-        k.Text(tx, ty + nameH, item.CountText, GameTextStyle.UiControl, 19,
-            fill ? UiToken.FocusSub : UiToken.CaptionGold);
-        if (name != item.Name && (rect.Hovered || rect.Focused && k.NavVisible) && _mouseDrag.Dragging is null)
-            k.Tip(tx, y1 + k.U(4), item.Name, ui.Cursor.WindowX + ui.Cursor.WindowWidth);
-        if (_mouseDrag.Dragging?.Stock?.Id == item.Id) DimLifted(k, x, y, x1, y1);
+        k.Text(tx, ty, k.Fit(item.Name, GameTextStyle.UiListName, 22, Math.Max(k.U(20), right - tx)), GameTextStyle.UiListName, 22,
+            fill ? UiToken.FocusInk : UiToken.Ink);
+        k.Text(tx, ty + nameH, item.CountText, GameTextStyle.UiControl, 19, fill ? UiToken.FocusSub : UiToken.CaptionGold);
+    }
+
+    // List (0.8.2): a compact row, a small slot with the icon, the name, the count at the right.
+    private static void DrawStockRow(UiKit k, NamedStock item, float x, float y, float x1, Grid g, bool chosen, UiItem rect,
+        TerminalInventoryDrag.Area icon)
+    {
+        var fill = k.Tile(x, y, x1, y + g.CellH, chosen, rect);
+        float side = icon.Right - icon.Left;
+        LedgerLook.Slot(k, icon.Left, icon.Top, icon.Right, icon.Bottom, hovered: false);
+        LedgerLook.Item(k, item.Icon, icon.Left + side * 0.08f, icon.Top + side * 0.08f, side * 0.84f);
+        float right = x1 - k.U(12), countW = k.Measure(item.CountText, GameTextStyle.UiControl, 19).Width;
+        float nameH = k.LineHeight(GameTextStyle.UiListName, 20) * k.TextGrow, countH = k.LineHeight(GameTextStyle.UiControl, 19) * k.TextGrow;
+        float tx = icon.Right + k.U(12);
+        k.Text(right, y + (g.CellH - countH) / 2, item.CountText, GameTextStyle.UiControl, 19,
+            fill ? UiToken.FocusSub : UiToken.CaptionGold, TextAlign.Right);
+        k.Text(tx, y + (g.CellH - nameH) / 2, k.Fit(item.Name, GameTextStyle.UiListName, 20, Math.Max(k.U(20), right - countW - k.U(14) - tx)),
+            GameTextStyle.UiListName, 20, fill ? UiToken.FocusInk : UiToken.Ink);
+    }
+
+    // ---- tips and the inspector's facts (0.8.2) ----
+
+    private ItemTipText StockTip(NamedStock item)
+    {
+        var (caption, description) = _texts.Of(item.Icon, Environment.TickCount64);
+        return ItemDetails.Tip(item.Name, item.Look, caption, description, ItemDetails.CountLine(item.Count, single: false, "in the ledger"),
+            several: item.Single && item.Count > 1);
+    }
+
+    /// <summary>A slot's tip (the backpack's, a chest's): "Slot 12 · 20" under the name; an equipped piece says it stays.</summary>
+    private ItemTipText SlotTip(string where, string name, ItemId face, int count, SlotFlags flags, ItemLook look)
+    {
+        var (caption, description) = _texts.Of(face, Environment.TickCount64);
+        bool equipped = (flags & SlotFlags.Equipped) != 0;
+        var tip = ItemDetails.Tip(name, look, caption, description, SlotFlagsOf.ShowsCount(count, flags) ? $"{where} · {count:N0}" : where,
+            equipped);
+        return equipped ? tip with { Tags = tip.Tags + ": the ledger leaves it in place" } : tip;
+    }
+
+    /// <summary>The game-like facts at the top of an item's inspector: the line under its name, rarity and level, tags, the
+    /// game's description and, when the player looked at it in the game's inventory this session, what that view said.
+    /// Answers the bottom.</summary>
+    private float ItemFacts(UiKit k, float x0, float x1, float y, ItemId item, ItemId face, string name, ItemLook look, bool several,
+        bool equipped = false)
+    {
+        var now = Environment.TickCount64;
+        var (caption, description) = _texts.Of(face, now);
+        float w = x1 - x0, grow = k.TextGrow;
+        if (ItemDetails.TypeLine(caption, look) is { } type)
+        {
+            k.Text(x0, y, k.Fit(type, GameTextStyle.UiBody, 22, w), GameTextStyle.UiBody, 22, UiToken.Sub);
+            y += k.LineHeight(GameTextStyle.UiBody, 22) * grow + k.U(4);
+        }
+        if (ItemDetails.Meta(look, several) is { } meta)
+        {
+            float lh = k.LineHeight(GameTextStyle.UiControl, 20) * grow, tx = x0;
+            if (look.RarityOf is { } rarity)
+            {
+                LedgerLook.RarityMark(k, x0 + k.U(6), y + lh / 2, k.U(12), rarity);
+                tx += k.U(20);
+            }
+            k.Text(tx, y, k.Fit(meta, GameTextStyle.UiControl, 20, x1 - tx), GameTextStyle.UiControl, 20, UiToken.Ink);
+            y += lh + k.U(4);
+        }
+        if (ItemDetails.Tags(caption, look, equipped) is { } tags)
+        {
+            k.Text(x0, y, k.Fit(tags, GameTextStyle.UiSecondary, 18, w), GameTextStyle.UiSecondary, 18, UiToken.Muted);
+            y += k.LineHeight(GameTextStyle.UiSecondary, 18) * grow + k.U(4);
+        }
+        if (description is not null)
+            y += k.U(6) + k.Paragraph(x0, y + k.U(6), w, description, GameTextStyle.UiBody, 21, UiToken.Ink, lineGap: 1.3f);
+        var seen = _gameView.Lines(item, name, look, now);
+        if (seen.Length > 0)
+        {
+            y = k.Divider(x0, x1, y + k.U(UiKit.SectionGapUnits), "Game item view", "as last seen");
+            foreach (var line in seen)
+                y += k.Paragraph(x0, y, w, line, GameTextStyle.UiSecondary, 18, UiToken.Sub, lineGap: 1.25f) + k.U(2);
+        }
+        return y + k.U(UiKit.SectionGapUnits);
     }
 
     /// <summary>The icon well of a stored item's tile at (x, y): at most 58 units square, centred down the tile's left.</summary>
@@ -636,8 +791,11 @@ internal sealed partial class TerminalPanel
             }
         }
         if ((rect.Hovered || rect.Focused && k.NavVisible) && _mouseDrag.Dragging is null)
-            k.Tip(x, y1 + k.U(4), $"Slot {index + 1}: {BagLabel(slot)}" + (slot.Item.IsNone ? "" : $" · {slot.Count:N0}") +
-                (slot.Equipped ? " · Equipped: the ledger leaves it in place" : ""), viewport.WindowX + viewport.WindowWidth);
+        {
+            if (slot.Item.IsNone) k.Tip(x, y1 + k.U(4), $"Slot {index + 1}: Empty slot", viewport.WindowX + viewport.WindowWidth);
+            else LedgerLook.ItemTip(k, SlotTip($"Slot {index + 1}", BagLabel(slot), slot.Face, slot.Count, slot.Flags, slot.Look),
+                x, y, x1, y1, _tipArea);
+        }
         if (_mouseDrag.Dragging?.Backpack?.Slot == slot.Slot) DimLifted(k, x, y, x1, y1);
     }
 
@@ -736,10 +894,11 @@ internal sealed partial class TerminalPanel
     private void StockInspector(UiDraw ui, UiKit k, UiRect info, NamedStock item)
     {
         float x0 = info.X + k.U(35), x1 = info.X + info.Width - k.U(35);
-        var top = LedgerLook.InspectorHead(k, info, Ui.ItemImage(item.Icon), "Stored item", item.Name);
+        var top = LedgerLook.InspectorHead(k, info, Ui.ItemImage(item.Icon), "Stored item", item.Name, item.Look.RarityOf);
         var bottom = k.InspectorFootBottom(info);
         var bh = k.U(k.Tokens.Metric(UiMetric.ButtonHeight));
         var (bx0, bx1, y) = LedgerLook.BeginBody(k, "##ledger.stockinfo", x0, x1, top, bottom - bh - k.U(16));
+        y = ItemFacts(k, bx0, bx1, y, new(item.Id), item.Icon, item.Name, item.Look, several: item.Single && item.Count > 1);
         y += k.Paragraph(bx0, y, bx1 - bx0, "Kept across your bound chests. Withdraw it to the first backpack slot that fits, or drag it onto one.",
             GameTextStyle.UiBody, 24, UiToken.Sub, lineGap: 1.36f) + k.U(UiKit.SectionGapUnits);
         y = k.Divider(bx0, bx1, y, "In your chests");
@@ -777,10 +936,11 @@ internal sealed partial class TerminalPanel
         float x0 = info.X + k.U(35), x1 = info.X + info.Width - k.U(35);
         var empty = slot.Item.IsNone;
         var picture = BagInspectorFace(slot) is { } face ? Ui.ItemImage(face) : null;
-        var top = LedgerLook.InspectorHead(k, info, picture, $"Backpack · slot {SlotNumber(slot)}", BagLabel(slot));
+        var top = LedgerLook.InspectorHead(k, info, picture, $"Backpack · slot {SlotNumber(slot)}", BagLabel(slot), slot.Look.RarityOf);
         var bottom = k.InspectorFootBottom(info);
         var bh = k.U(k.Tokens.Metric(UiMetric.ButtonHeight));
         var (bx0, bx1, y) = LedgerLook.BeginBody(k, "##ledger.baginfo", x0, x1, top, bottom - bh - k.U(16));
+        if (!empty) y = ItemFacts(k, bx0, bx1, y, slot.Item, slot.Face, BagLabel(slot), slot.Look, several: false, slot.Equipped);
         y += k.Paragraph(bx0, y, bx1 - bx0, empty
                 ? "Drop a stored item here, or pick one in the ledger and withdraw it into this slot."
                 : slot.Equipped ? EquippedNote

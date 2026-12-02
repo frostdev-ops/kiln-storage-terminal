@@ -413,6 +413,7 @@ internal sealed partial class LedgerCirculation
 
         var seen = new Dictionary<Guid, string>();
         var singles = new HashSet<ItemId>();
+        var looks = new Dictionary<ItemId, ItemLook>();
         ChestView? chest = null;
         // Chests that are still placed where they were bound, in reach or not. A binding whose chest is not among them
         // was picked up or destroyed (a chest placed again is a new placement): it shows as missing, not out of reach.
@@ -424,12 +425,12 @@ internal sealed partial class LedgerCirculation
                 continue;
             var name = Items.ContainerNamesAvailable ? Items.ContainerName(entity) : null;
             seen.Add(id, LedgerWire.FitName(string.IsNullOrWhiteSpace(name) ? ChestTemplates[info.Template!.Value] : name, StockSnapshot.MaxNameBytes));
-            AddStacks(counts, inventory.Slots, singles);
-            if (id == view) chest = ChestView.Of(id, inventory.Slots, LedgerItemFaces.Shown);
+            AddStacks(counts, inventory.Slots, singles, looks, ItemLook.Catalog);
+            if (id == view) chest = ChestView.Of(id, inventory.Slots, LedgerItemFaces.Shown, ItemLook.Catalog);
         }
         var rows = links.Chests.Select(link => new BindingRow(link.Id, seen.GetValueOrDefault(link.Id, link.Name),
             seen.ContainsKey(link.Id), link.Paid, Missing: !placed.ContainsKey(link.Id), link.Nickname ?? "")).ToArray();
-        return StockSnapshot.FromStock(number, counts, byteLimit, rows, canBind, status, LedgerItemFaces.Shown, chest, singles) with
+        return StockSnapshot.FromStock(number, counts, byteLimit, rows, canBind, status, LedgerItemFaces.Shown, chest, singles, looks) with
         {
             Relays = reach?.RelayCount ?? 0, Reach = reach?.ChestRadius ?? LedgerRules.ChestReach
         };
@@ -536,14 +537,19 @@ internal sealed partial class LedgerCirculation
     }
 
     // A slot the game keeps an old item id in at count 0 is empty (IsEmpty): never stock. singles: the items whose stacks are
-    // single pieces (gear, tools, cans), which the reader's view draws without a count.
-    internal static void AddStacks(Dictionary<ItemId, long> counts, IEnumerable<InventorySlot> slots, ISet<ItemId>? singles = null)
+    // single pieces (gear, tools, cans), which the reader's view draws without a count. looks (0.8.2): each item's category,
+    // highest rarity and level range over its stacks, for the reader's tips and inspector.
+    internal static void AddStacks(Dictionary<ItemId, long> counts, IEnumerable<InventorySlot> slots, ISet<ItemId>? singles = null,
+        IDictionary<ItemId, ItemLook>? looks = null, Func<ItemId, ItemInfo?>? catalog = null)
     {
         foreach (var slot in slots)
         {
             if (slot.Category != InventoryCategory.Generic || slot.IsEmpty || slot.Count <= 0) continue;
             counts[slot.Item] = counts.GetValueOrDefault(slot.Item) + slot.Count;
             if ((SlotFlagsOf.Of(slot) & SlotFlags.Single) != 0) singles?.Add(slot.Item);
+            if (looks is null) continue;
+            var look = ItemLook.Of(slot, catalog);
+            looks[slot.Item] = looks.TryGetValue(slot.Item, out var known) ? known.With(look) : look;
         }
     }
 }

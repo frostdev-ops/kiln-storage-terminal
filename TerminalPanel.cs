@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using Kiln;
 
 namespace KilnStorageTerminal;
@@ -7,9 +8,12 @@ namespace KilnStorageTerminal;
 // backpack (drag and drop between them through Kiln's checked moves), its Chests tab the ledger's network (bound chests,
 // relays, Ledger Pages, the range guides; since 0.8.1 a picked chest's own stacks and its ledger nickname); the inspector
 // shows what is picked; the window's foot has the ledger's last message and the hint bar. The state is as in 0.7; the host's
-// protocol is channel version "9" since 0.8.1 (a reading can carry one chest's stacks, bindings carry nicknames).
+// protocol is channel version "10" since 0.8.2 (rows carry the item's look: category, rarity, level; "9" in 0.8.1: a reading
+// can carry one chest's stacks, bindings carry nicknames). Since 0.8.2 the stored items show as tiles, icons or a list (each
+// player's choice, kept in the client config: views), and tips and the inspector read more like the game's item view.
 internal sealed partial class TerminalPanel(Func<LedgerRequest, bool> request, Func<LedgerRangeRequest, bool> requestRange,
-    Func<LedgerItemRequest, bool> transfer, Func<bool> particlesVisible, Action toggleParticles) : IDisposable
+    Func<LedgerItemRequest, bool> transfer, Func<bool> particlesVisible, Action toggleParticles, LedgerViewSettings? views = null)
+    : IDisposable
 {
     private const int ItemsTab = 0, ChestsTab = 1;
     private static readonly IReadOnlyList<string> Tabs = ["Items", "Chests"];
@@ -73,8 +77,9 @@ internal sealed partial class TerminalPanel(Func<LedgerRequest, bool> request, F
 
     /// <summary>A stock row: <see cref="Id"/> is the item moves use, <see cref="Face"/> (0: the item itself) the item the
     /// game shows for it, whose name and icon the ledger shows. <see cref="Single"/>: its stacks are single pieces (gear,
-    /// tools, cans), drawn without a count where a slot would show one (0.8.1).</summary>
-    internal sealed record NamedStock(string Name, uint Id, long Count, uint Face = 0, bool Single = false)
+    /// tools, cans), drawn without a count where a slot would show one (0.8.1). <see cref="Look"/>: its category, highest
+    /// rarity and level range, from the host (0.8.2).</summary>
+    internal sealed record NamedStock(string Name, uint Id, long Count, uint Face = 0, bool Single = false, ItemLook Look = default)
     {
         internal string Key { get; } = $"0x{Id:x8}";
         /// <summary>The count as the tile shows it, made with the row (off the draw lock) rather than in every frame.</summary>
@@ -310,7 +315,7 @@ internal sealed partial class TerminalPanel(Func<LedgerRequest, bool> request, F
 
             // Name resolution and sorting can touch all 4,096 rows. Keep the draw lock free until ready to apply: the view in
             // the search and order of now too (made again under the lock only if the player changed them meanwhile).
-            named = snapshot.Rows.Select(row => new NamedStock(ItemName(row.Face), row.Item.Value, row.Count, row.Shown.Value, row.Single))
+            named = snapshot.Rows.Select(row => new NamedStock(ItemName(row.Face), row.Item.Value, row.Count, row.Shown.Value, row.Single, row.Look))
                 .OrderBy(row => row.Name, StringComparer.CurrentCultureIgnoreCase).ThenBy(row => row.Id).ToArray();
             view = snapshot.Chest is { } chest ? ChestContents.Of(chest, snapshot.Number) : null;
             shown = View(named, filter, sort);
@@ -542,6 +547,7 @@ internal sealed partial class TerminalPanel(Func<LedgerRequest, bool> request, F
     private void DrawPage(UiDraw ui, UiKit k)
     {
         var area = k.ContentArea;
+        _tipArea = area;
         var stripH = k.U(k.Tokens.Metric(UiMetric.FooterHeight) * 0.7f);
         var body = new UiRect(area.X, area.Y, area.Width, Math.Max(0, area.Height - stripH - k.U(10)));
         var (book, info) = k.Split(body);
@@ -639,7 +645,9 @@ internal sealed partial class TerminalPanel(Func<LedgerRequest, bool> request, F
         : _showNearby ? PageMode.Nearby
         : _renaming == Guid.Empty && ShownChest() is { TooLarge: false } ? PageMode.Chest : PageMode.Chests;
 
-    private static readonly Dictionary<(PageMode, bool, bool, bool), UiHint[]> HintSets = [];
+    // concurrent: the screen reads it on the render thread only, but tests ask for hints in parallel (a plain dictionary
+    // written by two threads at once can corrupt itself and hang a reader)
+    private static readonly ConcurrentDictionary<(PageMode, bool, bool, bool), UiHint[]> HintSets = new();
 
     /// <summary>The hints of a view for the device the player uses (made once each: the hint bar wants the same list every
     /// frame). <paramref name="steps"/>: Back steps out of a view rather than closing the ledger. <paramref name="compact"/>:
@@ -669,8 +677,8 @@ internal sealed partial class TerminalPanel(Func<LedgerRequest, bool> request, F
             (PageMode.Chest, _, true) => [new(UiHintAction.Alt, "Take stack", pad ? null : "Shift"), back],
             _ => [new(UiHintAction.Confirm, "Choose"), back]
         };
-        HintSets[(mode, pad, steps, compact)] = hints;
-        return hints;
+        // the first made stays, so every caller gets the same list
+        return HintSets.GetOrAdd((mode, pad, steps, compact), hints);
     }
 
     /// <summary>The foot's message: its text, and a badge with words for a request on its way, a warning or an old reading

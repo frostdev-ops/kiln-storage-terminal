@@ -565,7 +565,9 @@ internal sealed partial class TerminalPanel
             if (SlotFlagsOf.ShowsCount(cell.Row.Count, cell.Row.Flags)) LedgerLook.Count(k, x1 - k.U(3), y1 - k.U(3), side - k.U(8), cell.Row.Count);
         }
         if (rect.Focused) k.Focus(x, y, x1, y1);
-        if (cell is not null && (rect.Hovered || rect.Focused && k.NavVisible)) k.Tip(x, y1 + k.U(4), cell.Tip, right);
+        if (cell is not null && (rect.Hovered || rect.Focused && k.NavVisible))
+            LedgerLook.ItemTip(k, SlotTip($"Chest slot {index + 1}", cell.Name, cell.Row.Face, cell.Row.Count, cell.Row.Flags, cell.Row.Look),
+                x, y, x1, y1, _tipArea);
     }
 
     // Rename (0.8.1): the nickname's text box with the chest's own name as its placeholder, Save and Cancel. Enter saves,

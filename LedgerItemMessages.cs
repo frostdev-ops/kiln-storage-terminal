@@ -38,9 +38,10 @@ internal readonly record struct LedgerItemRequest(uint Number, LedgerItemAction 
 }
 
 /// <summary>A backpack slot. <see cref="Shown"/>: the item the game shows for it (see <see cref="StockRow"/>), none when it is
-/// the item itself. <see cref="Flags"/> (0.8.1): a single piece, and an equipped item (shown in its place, never moved).</summary>
+/// the item itself. <see cref="Flags"/> (0.8.1): a single piece, and an equipped item (shown in its place, never moved).
+/// <see cref="Look"/> (0.8.2): its category, rarity and level (<see cref="ItemLook"/>).</summary>
 internal readonly record struct BackpackRow(SlotId Slot, ItemId Item, int Count, EntityId ItemEntity, ulong Stamp,
-    ItemId Shown = default, SlotFlags Flags = SlotFlags.None)
+    ItemId Shown = default, SlotFlags Flags = SlotFlags.None, ItemLook Look = default)
 {
     internal ItemId Face => Shown.IsNone ? Item : Shown;
     /// <summary>The game has it equipped (an eternal spell or arrow chosen as ammunition stays in its backpack slot): the
@@ -50,14 +51,14 @@ internal readonly record struct BackpackRow(SlotId Slot, ItemId Item, int Count,
     internal static bool ValidSlot(SlotId slot) => !slot.Inventory.IsNone && slot.Index < 8 &&
         slot == SlotId.Of(slot.Inventory, slot.Index);
 
-    internal static BackpackRow Of(InventorySlot slot, Func<ItemId, ItemId>? shown = null)
+    internal static BackpackRow Of(InventorySlot slot, Func<ItemId, ItemId>? shown = null, Func<ItemId, ItemInfo?>? catalog = null)
     {
         // A slot the game left an old item id in at count 0 (a stack moved out, equipped or used up) is empty in the game and
         // in Kiln (InventorySlot.IsEmpty): an empty row, never that item with a count of 0.
         if (slot.IsEmpty || slot.Count <= 0) return new(slot.Slot, default, 0, default, 0);
         var face = shown is null ? default : shown(slot.Item);
         return new(slot.Slot, slot.Item, slot.Count, slot.ItemEntity, slot.Ref.Entity.Serial, face == slot.Item ? default : face,
-            SlotFlagsOf.Of(slot));
+            SlotFlagsOf.Of(slot), ItemLook.Of(slot, catalog));
     }
 }
 
@@ -66,8 +67,9 @@ internal sealed record BackpackSnapshot(uint Number, bool TransfersAvailable, Ba
     internal const int MaxRows = 32 * 8; // Items.Read returns at most 32 eight-slot pages.
     // A full backpack at Kiln's smallest message limit (1 KiB) takes nine parts since rows carry their shown item (0.6.0).
     internal const int MaxParts = 16;
-    // An empty slot: its slot and no item. A slot with an item: also its count, item entity, stamp, shown item and flags (0.8.1).
-    internal const int EmptyRowBytes = 8 + 4, ItemRowBytes = EmptyRowBytes + 4 + 4 + 8 + 4 + 1;
+    // An empty slot: its slot and no item. A slot with an item: also its count, item entity, stamp, shown item, flags (0.8.1)
+    // and look (0.8.2).
+    internal const int EmptyRowBytes = 8 + 4, ItemRowBytes = EmptyRowBytes + 4 + 4 + 8 + 4 + 1 + ItemLook.Bytes;
     internal bool Readable { get; init; } = true;
     internal byte Part { get; init; }
     internal byte Parts { get; init; } = 1;
@@ -103,8 +105,9 @@ internal sealed record BackpackSnapshot(uint Number, bool TransfersAvailable, Ba
         foreach (var row in Rows)
         {
             w.UInt64(row.Slot.Value).UInt32(row.Item.Value);
-            if (!row.Item.IsNone)
-                w.Int32(row.Count).Entity(row.ItemEntity).UInt64(row.Stamp).UInt32(row.Shown.Value).Byte((byte)row.Flags);
+            if (row.Item.IsNone) continue;
+            w.Int32(row.Count).Entity(row.ItemEntity).UInt64(row.Stamp).UInt32(row.Shown.Value).Byte((byte)row.Flags);
+            row.Look.Encode(w);
         }
     }
 
@@ -127,7 +130,8 @@ internal sealed record BackpackSnapshot(uint Number, bool TransfersAvailable, Ba
             if (item.IsNone) rows[i] = new(slot, default, 0, default, 0);
             else
             {
-                var row = new BackpackRow(slot, item, r.Int32(), r.Entity(), r.UInt64(), new ItemId(r.UInt32()), (SlotFlags)r.Byte());
+                var row = new BackpackRow(slot, item, r.Int32(), r.Entity(), r.UInt64(), new ItemId(r.UInt32()), (SlotFlags)r.Byte(),
+                    ItemLook.Decode(ref r));
                 if (row.Count <= 0 || (row.ItemEntity.IsNone && row.Stamp != 0) || row.Shown == row.Item ||
                     (row.Flags & ~SlotFlags.Known) != 0)
                     throw new NetFormatException("Invalid backpack item.");

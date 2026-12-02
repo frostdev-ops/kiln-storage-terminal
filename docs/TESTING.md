@@ -69,6 +69,34 @@ Not verified offline, only in a game: drawing the slot grid, the rename box, a h
 which slots the game marks equipped (eternal spells chosen as ammunition, by the owner's report), a take moving the items (Kiln's checked
 moves are not modelled by the kit), Esc / B in the rename box, and typing a nickname with a controller (Steam's keyboard).
 
+### Views and tooltips (0.8.2)
+
+`ItemViewsTests` checks the Items tab's three views: Tiles keep 0.8.0's grid, Icons are square slots of at most 64 units
+with more to a row, List rows are at least 360 units wide and one line (grown with the text size) tall; a stored item's icon
+(the one a drag holds it by) sits inside its cell in each view; the picker's names are the views in order; a panel switches
+views and an unknown one is ignored; the Items hints are the same in every view. The choice round trips through the
+client config (`itemsView`, written as its name, Tiles by default and for an unknown value), a change from elsewhere
+applies, and a choice on its way to the file is not taken back by another entry's save. A switch keeps the first item in
+view first (with the same part of its row above the top), scrolls a picked item below the view up to its bottom and one
+above down to its top, leaves the view when the pick is in it or no longer listed, and shows the top of a pick taller than
+the view.
+
+The look (channel version "10"): four bytes, zero for an unknown part, so the default is none and Customization is not;
+levels form a range, clamped to a byte; a slot's look is its registry category, its own rarity (else its type's) and, for
+gear only, its level; a stored item's is the highest rarity and the range of levels over its stacks (ghosts left out); it
+round trips on stock, chest and backpack rows, and a bad rarity or level range is refused. The tooltip's words: the rarity
+and level line ("Up to Epic · Levels 5–12" for several pieces), the type line (the game's caption, else the category), the
+tags, the count line, markup removed from the game's texts, a tip's description cut at a word, and no ids; names take their
+rarity's colour from Uncommon up; a tip goes under its cell, else over it, else beside it, always inside the window. The game's
+texts not read yet are asked again after 2 seconds (what was read is kept), and the game's item view lines leave out the
+name and repeats.
+
+Not verified offline, only in a game: drawing the three views, the picker and the tooltips (the rarity colour on the
+names, through a theme override of the text's colour token), the game's caption and description in a joined player's
+game and in other languages, the host's looks on a dedicated server (which reads the item registry), the game item view
+lines (Kiln's `ui.item_detail` capture after the player inspects an item in the game's inventory), and the choice kept in
+the real client config across a restart.
+
 ### Collision regression (0.8.0)
 
 `LedgerCollisionTests` compares the placed box, the item's placement collider and the placement AABB with all corners

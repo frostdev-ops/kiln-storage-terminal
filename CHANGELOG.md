@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased (0.8.2)
+
+- Add a view picker beside the order on the Items tab: **Tiles** (icon, name and count, as before), **Icons** (the game's square slots with a count, the name in the tooltip) or **List** (compact rows with the name and count). Each player's choice is kept in their own client config (`itemsView`, default Tiles). Picking, drag and drop, split, controller navigation, the letter search and the inspector work the same in every view. On a switch, the picked item stays in view, or else the first item that was in view. The backpack keeps the game's eight slots to a row in every view.
+- Show game-like tooltips on stored items, backpack slots and a chest's slots: the name in its rarity's colour (Uncommon and up), the game's line under it (such as the weapon type), rarity and level, how many there are, tags such as Equipped, and the start of the game's description. No item ids are shown.
+- Show the same details in the inspector, with the name in its rarity's colour and the whole description. When you looked at the item in the game's own inventory this session, the inspector also lists what the game's item view said (power, armour, stats), as last seen.
+- A stored item made of several pieces of gear shows its highest rarity and its range of levels ("Up to Epic · Levels 5–12").
+- Change the ledger's network messages (channel version 10; stock, chest and backpack rows also carry each item's category, rarity and level): the host and every player need 0.8.2. Don't mix 0.8.1 test builds with 0.8.2.
+
 ## 0.8.1
 
 - Show a picked bound chest's own items on the Chests tab: a grid of its slots, empty ones included, read each time the chest is picked or shown again. Click a stack to take one item into the backpack; Shift-click, or the controller's left face button, takes the whole stack. Moves go through Kiln's checked moves on the host, as the Items tab's do.

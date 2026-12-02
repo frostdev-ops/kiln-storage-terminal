@@ -309,19 +309,19 @@ public sealed class ChestViewTests
         BindingRow[] bindings = [new(chest, "Large Chest", true)];
         var view = View(chest, 40, Enumerable.Range(0, 20).Select(i => Row((ushort)i, Wood, 5)).ToArray());
         var stock = Enumerable.Range(1, 20).ToDictionary(i => new ItemId((uint)i), i => (long)i);
-        // 20 stock rows fit 600 bytes, and so do 20 stacks, but not both: the stock stays
-        var sent = StockSnapshot.FromStock(4, stock, 600, bindings, true, StockStatus.Ready, chest: view);
+        // 20 stock rows fit 640 bytes, and so do 20 stacks, but not both: the stock stays
+        var sent = StockSnapshot.FromStock(4, stock, 640, bindings, true, StockStatus.Ready, chest: view);
         Assert.Equal(StockStatus.Ready, sent.Status);
         Assert.Equal(20, sent.Rows.Length);
         Assert.True(sent.Chest!.TooLarge);
         Assert.Empty(sent.Chest.Rows);
         var writer = new NetWriter();
         sent.Encode(writer);
-        Assert.InRange(writer.Length, 1, 600);
+        Assert.InRange(writer.Length, 1, 640);
 
         // a stock too large for any reading of this host: the chest's stacks still come, the stock says it is too large
         var huge = Enumerable.Range(1, 200).ToDictionary(i => new ItemId((uint)i), i => (long)i);
-        var oversized = RoundTrip(StockSnapshot.FromStock(4, huge, 600, bindings, true, StockStatus.Ready, chest: view));
+        var oversized = RoundTrip(StockSnapshot.FromStock(4, huge, 640, bindings, true, StockStatus.Ready, chest: view));
         Assert.Equal(StockStatus.TooLarge, oversized.Status);
         Assert.Empty(oversized.Rows);
         Assert.Equal(view.Rows, oversized.Chest!.Rows);

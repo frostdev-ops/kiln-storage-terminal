@@ -32,7 +32,7 @@ internal sealed partial class LedgerCirculation
             if (!_visits.TryGetValue(sender, out var visit) || visit.Token != token ||
                 ValidateReader(sender, visit, out _, out _, out _) != StockStatus.Ready ||
                 BackpackSlots(sender) is not { } slots) return empty;
-            var rows = slots.Select(slot => BackpackRow.Of(slot, LedgerItemFaces.Shown)).ToArray();
+            var rows = slots.Select(slot => BackpackRow.Of(slot, LedgerItemFaces.Shown, ItemLook.Catalog)).ToArray();
             var response = new BackpackSnapshot(stock.Number, CheckedTransfers.Available, rows);
             return response.Split(byteLimit);
         }

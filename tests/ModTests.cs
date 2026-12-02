@@ -106,14 +106,15 @@ public sealed class ModTests
     {
         var stock = new Dictionary<ItemId, long> { [new(1)] = 9, [new(2)] = 3 };
         BindingRow[] bindings = [new(Guid.NewGuid(), "Tools", true)];
-        // 0.8.1: 42 bytes of header, 26 for the binding (its nickname's length too) and 17 a row leave room for one row in 88
-        var small = StockSnapshot.FromStock(8, stock, 88, bindings, true, StockStatus.Ready);
+        // 0.8.2: 42 bytes of header, 26 for the binding (its nickname's length too) and 21 a row (its flags and look) leave
+        // room for one row in 92
+        var small = StockSnapshot.FromStock(8, stock, 92, bindings, true, StockStatus.Ready);
         Assert.Equal(StockStatus.TooLarge, small.Status);
         Assert.Empty(small.Rows);
         Assert.Equal(bindings, small.Bindings);
 
         stock[new(2)] = 0;
-        var fits = StockSnapshot.FromStock(8, stock, 88, bindings, true, StockStatus.Ready);
+        var fits = StockSnapshot.FromStock(8, stock, 92, bindings, true, StockStatus.Ready);
         Assert.Equal(StockStatus.Ready, fits.Status);
         Assert.Equal(new StockRow(new(1), 9), Assert.Single(fits.Rows));
     }

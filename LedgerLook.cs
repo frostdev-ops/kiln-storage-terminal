@@ -15,9 +15,16 @@ internal static class LedgerLook
     /// <summary>The ledger's reach and range guides: the game's Flame Altar.</summary>
     internal const string ReachIcon = "icons.baseInfo.iconFlameAltar";
 
-    /// <summary>The kit's inspector head, with the caller's cached mod icon or an item's shared icon.</summary>
-    internal static float InspectorHead(UiKit k, UiRect info, UiImage? picture, string caption, string heading) =>
-        k.InspectorTop(info, picture, caption, heading);
+    /// <summary>The kit's inspector head, with the caller's cached mod icon or an item's shared icon; an item's name in its
+    /// rarity's colour (0.8.2, as <see cref="RarityText"/>).</summary>
+    internal static float InspectorHead(UiKit k, UiRect info, UiImage? picture, string caption, string heading,
+        ItemRarity? rarity = null)
+    {
+        var title = k.Tokens.TypeOf(GameTextStyle.UiWindowTitle).Color;
+        // the caption above the name is gold by token: keep it so if the title shared that token
+        if (RarityInk(title, rarity) is not { } ink || title == UiToken.CaptionGold) return k.InspectorTop(info, picture, caption, heading);
+        using (k.Draw.TokenOverride(ink)) return k.InspectorTop(info, picture, caption, heading);
+    }
 
     /// <summary>An item's icon as the game draws it in an inventory, <paramref name="size"/> pixels square at (x, y) screen
     /// pixels; Kiln's emblem where item icons are not drawn here (a build without them, an offline preview), never a blank.</summary>
@@ -72,6 +79,152 @@ internal static class LedgerLook
         float pad = k.U(4), x0 = right - w - 2 * pad, y0 = bottom - h - k.U(2);
         k.Draw.DrawRect(layer, x0, y0, right, bottom, k.TokenColor(UiToken.PanelDark, 0.86f));
         k.Text(right - pad, y0 + k.U(1), text, GameTextStyle.UiSecondary, 17, UiToken.Ink, TextAlign.Right, layer);
+    }
+
+    /// <summary>The game's rarity colours (its globalColors.rarity, as Kiln's item slots tint them), common to legendary.</summary>
+    internal static Color RarityColor(ItemRarity rarity) => rarity switch
+    {
+        ItemRarity.Uncommon => new Color(0x3c, 0x9b, 0x5a),
+        ItemRarity.Rare => new Color(0x78, 0xa1, 0xdb),
+        ItemRarity.Epic => new Color(0x9c, 0x84, 0xd9),
+        ItemRarity.Legendary => new Color(0xf6, 0xa0, 0x2c),
+        _ => new Color(0xa1, 0xae, 0x96)
+    };
+
+    private static readonly Dictionary<(UiToken, ItemRarity), UiTokenOverride> RarityInks = [];
+
+    /// <summary>Whether a name takes its rarity's colour: Uncommon and up (a common item keeps the text's own colour, as the
+    /// game's lists show the most items).</summary>
+    internal static bool Tinted(ItemRarity? rarity) => rarity is { } r && r != ItemRarity.Common && Enum.IsDefined(r);
+
+    // The theme change that draws text of a token in the rarity's colour; none for an untinted rarity. Render thread.
+    private static UiTokenOverride? RarityInk(UiToken token, ItemRarity? rarity)
+    {
+        if (!Tinted(rarity)) return null;
+        var r = rarity!.Value;
+        if (!RarityInks.TryGetValue((token, r), out var ink))
+            RarityInks[(token, r)] = ink = new UiTokenOverride().SetColor(token, RarityColor(r));
+        return ink;
+    }
+
+    /// <summary><paramref name="text"/> in <paramref name="style"/>, in the rarity's colour from Uncommon up (else the style's
+    /// own colour).</summary>
+    internal static void RarityText(UiKit k, float x, float y, string text, GameTextStyle style, float size, ItemRarity? rarity,
+        UiLayer layer = UiLayer.Window)
+    {
+        if (RarityInk(k.Tokens.TypeOf(style).Color, rarity) is not { } ink)
+        {
+            k.Text(x, y, text, style, size, layer: layer);
+            return;
+        }
+        using (k.Draw.TokenOverride(ink)) k.Text(x, y, text, style, size, layer: layer);
+    }
+
+    private static readonly Dictionary<(string, GameTextStyle, float, int, int, float), string[]> Wrapped = [];
+
+    /// <summary><paramref name="text"/> in lines at most <paramref name="width"/> pixels wide, broken between words (a word
+    /// wider than a line cut with "…"), at most <paramref name="max"/> lines, the last cut with "…" when more would follow.
+    /// Kept for the next frames.</summary>
+    internal static string[] Wrap(UiKit k, string text, GameTextStyle style, float size, float width, int max)
+    {
+        // the scale and the player's text size measure the words: a change of either wraps again
+        var key = (text, style, size, (int)width, max, k.U(100) * k.TextGrow);
+        if (Wrapped.TryGetValue(key, out var kept)) return kept;
+        if (Wrapped.Count >= 256) Wrapped.Clear();
+        var words = text.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        var lines = new List<string>();
+        var line = "";
+        int i = 0;
+        for (; i < words.Length; i++)
+        {
+            var word = k.Measure(words[i], style, size).Width <= width ? words[i] : k.Fit(words[i], style, size, width);
+            var next = line.Length == 0 ? word : line + " " + word;
+            if (line.Length == 0 || k.Measure(next, style, size).Width <= width)
+            {
+                line = next;
+                continue;
+            }
+            lines.Add(line);
+            line = word;
+            if (lines.Count == max) break;
+        }
+        bool more = i < words.Length;
+        if (!more && line.Length > 0)
+        {
+            if (lines.Count < max) lines.Add(line);
+            else more = true;
+        }
+        if (more && lines.Count > 0) lines[^1] = k.Fit(lines[^1] + " …", style, size, width);
+        return Wrapped[key] = lines.ToArray();
+    }
+
+    /// <summary>The rarity's diamond, <paramref name="size"/> pixels across, centred at (x, y).</summary>
+    internal static void RarityMark(UiKit k, float cx, float cy, float size, ItemRarity rarity) =>
+        k.Diamond(cx, cy, size, RarityColor(rarity));
+
+    /// <summary>
+    /// An item's tip, over everything (0.8.2): its whole name in its rarity's colour, the line under it, rarity and level,
+    /// how many, its tags and the start of its description, in a framed box under the pointed cell (<paramref name="x0"/>,
+    /// <paramref name="y0"/>)–(<paramref name="x1"/>, <paramref name="y1"/>), over it where there is no room below (beside it
+    /// where there is neither), kept inside the window (<paramref name="area"/>).
+    /// </summary>
+    internal static void ItemTip(UiKit k, ItemTipText tip, float x0, float y0, float x1, float y1, UiRect area)
+    {
+        float pad = k.U(12), gap = k.U(3), grow = k.TextGrow;
+        float width = Math.Min(k.U(380), Math.Max(k.U(160), area.Width - 2 * pad));
+        float inner = width - 2 * pad;
+        var rows = new List<(string Text, GameTextStyle Style, float Size, UiToken? Ink, bool Rarity, bool Mark)>();
+        foreach (var line in Wrap(k, tip.Name, GameTextStyle.UiListName, 22, inner, 3)) rows.Add((line, GameTextStyle.UiListName, 22, null, true, false));
+        if (tip.TypeLine is { } type) rows.Add((k.Fit(type, GameTextStyle.UiSecondary, 18, inner), GameTextStyle.UiSecondary, 18, UiToken.Sub, false, false));
+        if (tip.Meta is { } meta) rows.Add((k.Fit(meta, GameTextStyle.UiSecondary, 18, inner - k.U(16)), GameTextStyle.UiSecondary, 18, UiToken.Ink, false, tip.Rarity is not null));
+        if (tip.Count is { } count) rows.Add((k.Fit(count, GameTextStyle.UiControl, 19, inner), GameTextStyle.UiControl, 19, UiToken.CaptionGold, false, false));
+        if (tip.Tags is { } tags) rows.Add((k.Fit(tags, GameTextStyle.UiSecondary, 17, inner), GameTextStyle.UiSecondary, 17, UiToken.Muted, false, false));
+        int described = rows.Count;
+        if (tip.Description is { } text)
+            foreach (var line in Wrap(k, text, GameTextStyle.UiSecondary, 17, inner, 4)) rows.Add((line, GameTextStyle.UiSecondary, 17, UiToken.Sub, false, false));
+        float height = 2 * pad + (rows.Count > described ? k.U(6) : 0);
+        foreach (var row in rows) height += k.LineHeight(row.Style, row.Size) * grow + gap;
+
+        var (x, y) = TipAt(x0, y0, x1, y1, width, height, area, k.U(4));
+        const UiLayer over = UiLayer.Foreground;
+        k.Draw.DrawRect(over, x, y, x + width, y + height, k.TokenColor(UiToken.Tooltip));
+        k.Draw.DrawRect(over, x, y, x + width, y + height, k.TokenColor(UiToken.TooltipEdge), 0, Math.Max(1, k.U(1)));
+        float ty = y + pad;
+        for (int i = 0; i < rows.Count; i++)
+        {
+            var row = rows[i];
+            if (i == described) ty += k.U(6);
+            float tx = x + pad;
+            if (row.Mark && tip.Rarity is { } rarity)
+            {
+                // a dot on the tip's layer (the kit's diamond draws under it)
+                float r = k.U(4), cx = tx + k.U(5), cy = ty + k.LineHeight(row.Style, row.Size) * grow / 2;
+                k.Draw.DrawRect(over, cx - r, cy - r, cx + r, cy + r, RarityColor(rarity), r);
+                tx += k.U(16);
+            }
+            if (row.Rarity) RarityText(k, tx, ty, row.Text, row.Style, row.Size, tip.Rarity, over);
+            else k.Text(tx, ty, row.Text, row.Style, row.Size, row.Ink, layer: over);
+            ty += k.LineHeight(row.Style, row.Size) * grow + gap;
+        }
+    }
+
+    /// <summary>Where a tip <paramref name="width"/> × <paramref name="height"/> goes for a cell: under it, else over it, else
+    /// beside it (right, else left), <paramref name="space"/> from it; never over the cell where there is room, always inside
+    /// <paramref name="area"/> (its top left when the tip is larger).</summary>
+    internal static (float X, float Y) TipAt(float x0, float y0, float x1, float y1, float width, float height, UiRect area, float space)
+    {
+        float right = area.X + area.Width, bottom = area.Y + area.Height;
+        float x = x0, y = y1 + space;
+        if (y + height > bottom)
+        {
+            y = y0 - space - height;
+            if (y < area.Y)
+            {
+                x = x1 + space + width <= right ? x1 + space : x0 - space - width;
+                y = Math.Min(y0, bottom - height);
+            }
+        }
+        return (Math.Max(area.X, Math.Min(x, right - width)), Math.Max(area.Y, y));
     }
 
     /// <summary>A count in at most five characters: 9,999 as it is, then thousands, millions and billions.</summary>
