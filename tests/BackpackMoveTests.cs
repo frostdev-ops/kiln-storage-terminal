@@ -299,16 +299,14 @@ public sealed class BackpackMoveTests
     [Fact]
     public void OnTheKilnThisBuildsAgainstTheMovesAreBound()
     {
-        // 0.9.0 builds against Kiln 32.24, which has Items.MoveWithin: the binding finds it. Without a running game Kiln's
-        // moves are off, so a move answers without asking Kiln and says why.
+        // 0.9.0 builds against Kiln 32.24, which has Items.MoveWithin: the binding finds it. The test kit runs no moves
+        // (Items.MovesWithinAvailable is false offline), so they are off: a move answers without asking Kiln and says why.
         Assert.True(BackpackMoves.Installed);
-        Assert.NotEqual(BackpackMoveState.NeedsKiln, BackpackMoves.State);
-        if (!BackpackMoves.Available)
-        {
-            var result = BackpackMoves.Move(Owner, Stack(0, Wood, 20), Empty(5), 20).Result;
-            Assert.Equal(ItemsStatus.Unavailable, result.Status);
-            Assert.DoesNotContain(BackpackMoves.KilnVersion, result.Message);
-        }
+        Assert.False(BackpackMoves.Available);
+        Assert.Equal(BackpackMoveState.Off, BackpackMoves.State);
+        var result = BackpackMoves.Move(Owner, Stack(0, Wood, 20), Empty(5), 20).Result;
+        Assert.Equal(ItemsStatus.Unavailable, result.Status);
+        Assert.DoesNotContain(BackpackMoves.KilnVersion, result.Message);
         Assert.Contains("0.2.0-dev.32.11", TerminalPanel.MovesNote(BackpackMoveState.NeedsKiln));
         Assert.Contains("isn’t available", TerminalPanel.MovesNote(BackpackMoveState.Off));
         Assert.Null(TerminalPanel.MovesNote(BackpackMoveState.Available));

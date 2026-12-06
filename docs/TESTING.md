@@ -13,10 +13,11 @@ crystal in the glTF. Since 0.7.2 they also check the six recipes in `content/led
 Alchemist (`"unlock": "base"` from the Alchemist Apprentice Set), keeps its tab and cost, and the relays keep the GUIDs
 their blocks gave them (the GUIDs Kiln 0.2.0-dev.32.8 logged for 0.7.1's relay recipes).
 
-`kiln lint .` (also with published 0.2.0-dev.32.9) reports KL401 "no item" for `kiln-storage-terminal.flame-relay-sconce`, `-brazier` and
-`-hanging` in `content/ledger.json`: those items come from `blocks/relay.json`, which the linter does not read for a data
+`kiln lint .` up to 0.2.0-dev.32.15 reports KL401 "no item" for `kiln-storage-terminal.flame-relay-sconce`, `-brazier` and
+`-hanging` in `content/ledger.json`: those items come from `blocks/relay.json`, which that linter does not read for a data
 pack's names (the stone relay passes only because the code names it). Kiln defines the block items and builds the
-recipes from them in the game, so these three are expected; anything else it reports is not.
+recipes from them in the game, so these three are expected. The 0.2.0-dev.32.24 linter reads the blocks and reports only
+KL502 infos for the cooked textures (the cook makes them on the player's machine); anything else it reports is not expected.
 
 Since 0.8.0 they also check the rules behind the screen (LedgerScreenTests): the stock's order and search, the chest
 search and the chest states in words, the foot's message badges, the hint lists per view and device, the tile and slot
@@ -24,8 +25,9 @@ grids, short counts, the split amount and that a typed amount moves only on Ente
 with Kiln's UI preview (tools/ui-preview in the Kiln repository): the mod's built DLL in a preview scene, with a reading
 put into its panel.
 
-The manifest requires Kiln 0.2.0-dev.32.9 or newer (`"dependencies": {"kiln": ">=0.2.0-dev.32.9"}`),
-mod API 0.2.37. Build and test with the published 32.9 SDK and TestKit, using the pinned NuGet feed. The same runtime
+The manifest requires Kiln 0.2.0-dev.32.24 or newer (`"dependencies": {"kiln": ">=0.2.0-dev.32.24"}`),
+mod API 0.2.48 (since 0.9.0; 0.8.x needed 0.2.0-dev.32.9). Build and test with the published 32.24 SDK and TestKit, using
+the pinned NuGet feed. The same runtime
 floor applies in tests: Kiln.TestKit's real loader checks it. The SDK supplies `apiVersion` and `kilnBuild`.
 
 ### Chest view and nicknames (0.8.1)
@@ -120,11 +122,12 @@ merges or swaps the whole stack, Shift half of it (rounded up), never onto a ful
 stack) and never part of a stack onto another item; pieces of one item swap; equipped and unchecked gear stay; every
 planned move is a valid request the host takes as it is; the drop's tip and each answer's message; the carried stack's
 hints. The binding: Kiln 32.11's `MoveWithin` signature binds and calls through, an older `Items` or another signature
-leaves the moves off, and on the Kiln 32.9 the tests build with they are off and say they need 32.11.
+leaves the moves off and says it needs 32.11, and on the Kiln 32.24 the tests build with (since 0.9.0) the binding finds
+`MoveWithin`, while the test kit runs no moves, so they are off and say they are not available right now.
 
-Untested until Kiln 0.2.0-dev.32.11 exists: a successful real move. No test has run the ledger's host Rearrange against
-a built Kiln 32.11; the tests build with Kiln 32.9, where the binding finds no `MoveWithin` and the moves are off, so
-the call through to Kiln is tested only with a stand-in `Items` class of 32.11's signature.
+Untested offline: a successful real move. No test has run the ledger's host Rearrange against a running Kiln; the test
+kit's `Items.MovesWithinAvailable` is false, so the call through to Kiln is tested only with a stand-in `Items` class of
+32.11's signature (the signature 32.24 still has).
 
 Not verified offline, only in a game: Kiln's move itself (host-tested by Kiln only), the drag, Shift-drag, the amount box
 and the controller's carry in the ledger, which empty slots the game's selection still names (Kiln refuses those), and
