@@ -2,7 +2,7 @@
   <PropertyGroup>
     <KilnModId>kiln-storage-terminal</KilnModId>
     <KilnModName>Flamebound Ledger</KilnModName>
-    <Version>0.9.0</Version>
+    <Version>0.9.1</Version>
     <Description>Bind chests to a Flamebound Ledger and move items through its relay network.</Description>
     <Authors>Frostdev</Authors>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>

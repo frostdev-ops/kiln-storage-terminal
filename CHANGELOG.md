@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.9.1
+
+Needs Kiln 0.2.0-dev.32.24 or newer.
+
+- Fixes the Ledger and Flame Relay models missing in the game with Kiln 0.2.0-dev.32.24, and a crash on servers when holding modded items.
+- Ships as a normal mod folder again, so the Kiln launcher handles it like before: import the zip in the launcher, or extract it into kiln/mods/.
+- If you copied the .kiln file into kiln/mods/ by hand, delete it (kiln-storage-terminal.kiln or kiln-storage-terminal-0.9.0.kiln).
+- The single .kiln file comes back once Kiln is updated.
+- Nothing else changed. Your settings, bindings, pages and placed ledgers are kept.
+
 ## 0.9.0
 
 Needs Kiln 0.2.0-dev.32.24 or newer.

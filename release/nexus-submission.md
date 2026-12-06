@@ -2,7 +2,7 @@
 
 - **Game** · Enshrouded
 - **Mod name** · Flamebound Ledger
-- **Version** · 0.9.0
+- **Version** · 0.9.1
 - **Short description** · Bind ordinary and magic chests to one searchable ledger with craftable Ledger Pages. Chain Flame Relays (stone, wall sconce, brazier or hanging), move items between storage and your backpack, and follow amber motes through your base.
 - **Required mod** · [Kiln – Universal Mod Framework and Launcher](https://www.nexusmods.com/enshrouded/mods/301), runtime 0.2.0-dev.32.24 or newer.
 - **Source and license** · [GitHub, MIT license](https://github.com/frostdev-ops/kiln-storage-terminal)
@@ -11,8 +11,8 @@
 | --- | --- |
 | Full description | `nexus-description.bbcode` |
 | Main file name | Flamebound Ledger |
-| Main file | `kiln-storage-terminal-0.9.0.zip` (holds only `kiln-storage-terminal-0.9.0.kiln`) |
-| Main file description | A single .kiln file: double-click it, drag it onto the Kiln launcher, or copy it into kiln/mods/ (Kiln 0.2.0-dev.32.24 or newer). The host and players need the same Ledger version. |
+| Main file | `kiln-storage-terminal-0.9.1.zip` (holds one `kiln-storage-terminal/` mod folder) |
+| Main file description | Import into the Kiln Launcher, or extract into kiln/mods/ (Kiln 0.2.0-dev.32.24 or newer). If you copied the 0.9.0 .kiln file into kiln/mods/ by hand, delete it. The host and players need the same Ledger version. |
 | Cover | `flamebound-ledger-cover.jpg` |
 | Cover caption | Promotional art based on the Ledger and Flame Relay models. |
 | Gallery image | `ledger-and-flame-relay.jpg` |

@@ -2,7 +2,7 @@
 
 The crafters of Embervale set amber over a banked flame so the hearth could remember what they laid away. Set down a Flamebound Ledger and teach it where to look.
 
-[b]New in 0.9.0:[/b] Flamebound Ledger now ships as a single .kiln file and needs [b]Kiln 0.2.0-dev.32.24[/b] or newer. Your bindings, pages and placed ledgers are kept.
+[b]New in 0.9.1:[/b] fixes the Ledger and Flame Relay models missing in the game with [b]Kiln 0.2.0-dev.32.24[/b], and a crash on servers when holding modded items. Flamebound Ledger ships as a normal mod folder again, and the Kiln launcher handles it like before. If you copied the .kiln file into kiln/mods by hand, delete it. The single .kiln file comes back once Kiln is updated. Your bindings, pages and placed ledgers are kept.
 
 [b]Since 0.8.0:[/b] the ledger's screen in the game's own look, drawn with Kiln's new UI kit: the game's framed window, font, buttons, item slots, sounds and controller glyphs, with the list beside an inspector as on Kiln's own menu pages. It follows your Kiln size and text size. Everything you could do before is still there.
 
@@ -31,8 +31,8 @@ The Ledger's hitbox also fits its model instead of the taller chest it was clone
 
 [b]Install[/b]
 [list=1]
-[*]Install [url=https://www.nexusmods.com/enshrouded/mods/301]Kiln[/url] [url=https://github.com/frostdev-ops/kiln/releases/tag/v0.2.0-dev.32.24]0.2.0-dev.32.24[/url] or newer. An older Kiln does not load Flamebound Ledger 0.9.0: keep 0.8.2 there.
-[*]Flamebound Ledger now ships as a single .kiln file (the main ZIP holds just that file): double-click it, drag it onto the Kiln launcher, or copy it into kiln/mods/. Your settings are kept. If you copied an older version in by hand, delete its old folder first. The host and everyone who joins need the same Ledger version.
+[*]Install [url=https://www.nexusmods.com/enshrouded/mods/301]Kiln[/url] [url=https://github.com/frostdev-ops/kiln/releases/tag/v0.2.0-dev.32.24]0.2.0-dev.32.24[/url] or newer. An older Kiln does not load Flamebound Ledger 0.9.1: keep 0.8.2 there.
+[*]Import the main ZIP into the Kiln Launcher, enable it in your profile, and start the game through Kiln. On a standalone dedicated server, extract the ZIP into kiln/mods so it contains kiln-storage-terminal/kiln.mod.json. If you copied the 0.9.0 .kiln file (kiln-storage-terminal.kiln or kiln-storage-terminal-0.9.0.kiln) into kiln/mods by hand, delete it. Your settings are kept. The host and everyone who joins need the same Ledger version.
 [/list]
 
 Inventory access is required to browse or move items. Base-edit permission is required to bind or unbind chests. If a relay breaks, the ledger remembers affected bindings and restores their contents when the route returns. A chest that was picked up or destroyed shows as [b]Missing[/b]; unbind it to get its page back. Chests bound before 0.5.1 stay bound for free and return no page when unbound. The ledger keeps the pages for its bound chests, so the game will not let you pick it up until you unbind them or use [b]Take back[/b] for spare pages.
