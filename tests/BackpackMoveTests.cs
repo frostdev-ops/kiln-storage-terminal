@@ -7,7 +7,7 @@ namespace KilnStorageTerminal.Tests;
 
 // 0.8.2: moves within the backpack (Kiln's Items.MoveWithin, since Kiln 32.11): the request on the wire and its checks, the
 // host's refusals before Kiln is asked, the answer each Kiln result becomes and its message, the gestures' plans, and the
-// reflection binding (off on the Kiln 32.9 this builds against, with a note that says why).
+// reflection binding (found on the Kiln 32.24 this builds against; off on an older one, with a note that says why).
 public sealed class BackpackMoveTests
 {
     private static readonly ItemId Wood = new(0x71), Stone = new(0x72), Sword = new(0x73), Bow = new(0x74);
@@ -297,15 +297,18 @@ public sealed class BackpackMoveTests
     }
 
     [Fact]
-    public void OnTheKilnThisBuildsAgainstTheMovesAreOffAndSayWhy()
+    public void OnTheKilnThisBuildsAgainstTheMovesAreBound()
     {
-        // Kiln 32.9 has no Items.MoveWithin: the backpack says so, and a move answers without asking Kiln
-        Assert.False(BackpackMoves.Installed);
-        Assert.False(BackpackMoves.Available);
-        Assert.Equal(BackpackMoveState.NeedsKiln, BackpackMoves.State);
-        var result = BackpackMoves.Move(Owner, Stack(0, Wood, 20), Empty(5), 20).Result;
-        Assert.Equal(ItemsStatus.Unavailable, result.Status);
-        Assert.Contains(BackpackMoves.KilnVersion, result.Message);
+        // 0.9.0 builds against Kiln 32.24, which has Items.MoveWithin: the binding finds it. Without a running game Kiln's
+        // moves are off, so a move answers without asking Kiln and says why.
+        Assert.True(BackpackMoves.Installed);
+        Assert.NotEqual(BackpackMoveState.NeedsKiln, BackpackMoves.State);
+        if (!BackpackMoves.Available)
+        {
+            var result = BackpackMoves.Move(Owner, Stack(0, Wood, 20), Empty(5), 20).Result;
+            Assert.Equal(ItemsStatus.Unavailable, result.Status);
+            Assert.DoesNotContain(BackpackMoves.KilnVersion, result.Message);
+        }
         Assert.Contains("0.2.0-dev.32.11", TerminalPanel.MovesNote(BackpackMoveState.NeedsKiln));
         Assert.Contains("isn’t available", TerminalPanel.MovesNote(BackpackMoveState.Off));
         Assert.Null(TerminalPanel.MovesNote(BackpackMoveState.Available));

@@ -1,8 +1,8 @@
-<Project Sdk="Kiln.Sdk/0.2.0-dev.32.9">
+<Project Sdk="Kiln.Sdk/0.2.0-dev.32.24">
   <PropertyGroup>
     <KilnModId>kiln-storage-terminal</KilnModId>
     <KilnModName>Flamebound Ledger</KilnModName>
-    <Version>0.8.2</Version>
+    <Version>0.9.0</Version>
     <Description>Bind chests to a Flamebound Ledger and move items through its relay network.</Description>
     <Authors>Frostdev</Authors>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
@@ -24,9 +24,9 @@
     <OutputPath>bin/lab/$(Configuration)/</OutputPath>
   </PropertyGroup>
   <ItemGroup>
-    <!-- UiKit needs Kiln 0.2.0-dev.32.9, not just its mod API. The published SDK stamps apiVersion and kilnBuild;
+    <!-- Packaged reads (Context.Files) and UiKit need Kiln 0.2.0-dev.32.24, not just its mod API. The published SDK stamps apiVersion and kilnBuild;
          keep the runtime floor in tests too, so the real loader checks the release's requirement. -->
-    <KilnDependency Include="kiln" Version="&gt;=0.2.0-dev.32.9" />
+    <KilnDependency Include="kiln" Version="&gt;=0.2.0-dev.32.24" />
     <InternalsVisibleTo Include="KilnStorageTerminal.Tests" />
     <None Update="LICENSE" CopyToOutputDirectory="PreserveNewest" />
     <!-- the mod's icon in the Kiln Launcher, Kiln's in-game menu and the ledger's own screen (ModIcons) -->

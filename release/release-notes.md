@@ -1,3 +1,11 @@
+# Flamebound Ledger 0.9.0
+
+Needs Kiln 0.2.0-dev.32.24 or newer.
+
+- **Now ships as a single .kiln file:** double-click it, drag it onto the Kiln launcher, or copy it into kiln/mods/. Your settings are kept. If you copied an older version in by hand, delete its old folder first.
+- Your bindings, pages and placed ledgers are kept: they are saved with your world, not in the mod.
+- Moving items within your backpack is on for everyone now, since every Kiln that loads this version has it.
+
 # Flamebound Ledger 0.8.2
 
 - **Pick how the Items tab looks.** A view picker beside the order switches between **Tiles** (icon, name and count, as before), **Icons** (the game's square slots with a count; the name is in the tooltip) and **List** (compact rows with the name and count). Each player's choice is kept in their own client config. Picking, drag and drop, split, the controller, the letter search and the inspector work the same in every view, and on a switch the item you picked stays in view.

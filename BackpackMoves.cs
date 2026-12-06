@@ -6,9 +6,9 @@ namespace KilnStorageTerminal;
 /// <summary>
 /// Kiln's moves within one owner's inventories (<c>Items.MoveWithin</c> and <c>Items.MovesWithinAvailable</c>, since Kiln
 /// 0.2.0-dev.32.11): a backpack stack to another backpack slot, merged onto the same item or swapped with another, as the
-/// game's own drag does (0.8.2). The mod builds against Kiln 0.2.0-dev.32.9, which has neither, so both are bound once by
-/// reflection: on an older Kiln the moves inside the backpack stay off (<see cref="Installed"/> false) and the rest of the
-/// ledger works as before.
+/// game's own drag does (0.8.2). Both are bound once by reflection, as when the mod built against Kiln 0.2.0-dev.32.9, which had
+/// neither; since 0.9.0 it needs Kiln 0.2.0-dev.32.24, which has both, and an older Kiln still leaves the moves inside the
+/// backpack off (<see cref="Installed"/> false) while the rest of the ledger works as before.
 /// </summary>
 internal static class BackpackMoves
 {

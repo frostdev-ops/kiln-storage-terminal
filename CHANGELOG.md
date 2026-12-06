@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.9.0
+
+Needs Kiln 0.2.0-dev.32.24 or newer.
+
+- Now ships as a single .kiln file: double-click it, drag it onto the Kiln launcher, or copy it into kiln/mods/. Your settings are kept. If you copied an older version in by hand, delete its old folder first.
+- Your bindings, pages and placed ledgers are kept: they are saved with your world, not in the mod.
+- Moving items within your backpack is on for everyone now, since every Kiln that loads this version has it.
+
 ## 0.8.2
 
 - Add a view picker beside the order on the Items tab: **Tiles** (icon, name and count, as before), **Icons** (the game's square slots with a count, the name in the tooltip) or **List** (compact rows with the name and count). Each player's choice is kept in their own client config (`itemsView`, default Tiles). Picking, drag and drop, split, controller navigation, the letter search and the inspector work the same in every view. On a switch, the picked item stays in view, or else the first item that was in view. The backpack keeps the game's eight slots to a row in every view.
