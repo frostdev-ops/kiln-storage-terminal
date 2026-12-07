@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.9.2
+
+Needs Kiln 0.2.0-dev.32.25 or newer.
+
+- Back to a single .kiln file: double-click it, drag it onto the Kiln launcher, or copy it into kiln/mods/.
+- Kiln 0.2.0-dev.32.25 now sets up the Ledger and Flame Relay models for a .kiln file, and fixes the crash on servers when holding modded items.
+- If you extracted 0.9.1's folder into kiln/mods/ by hand, delete the kiln-storage-terminal folder there. A folder wins over a .kiln file, so the old version would keep loading.
+- Nothing else changed. Your settings, bindings, pages and placed ledgers are kept.
+
 ## 0.9.1
 
 Needs Kiln 0.2.0-dev.32.24 or newer.

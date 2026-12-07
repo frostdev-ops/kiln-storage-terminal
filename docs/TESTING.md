@@ -16,7 +16,7 @@ their blocks gave them (the GUIDs Kiln 0.2.0-dev.32.8 logged for 0.7.1's relay r
 `kiln lint .` up to 0.2.0-dev.32.15 reports KL401 "no item" for `kiln-storage-terminal.flame-relay-sconce`, `-brazier` and
 `-hanging` in `content/ledger.json`: those items come from `blocks/relay.json`, which that linter does not read for a data
 pack's names (the stone relay passes only because the code names it). Kiln defines the block items and builds the
-recipes from them in the game, so these three are expected. The 0.2.0-dev.32.24 linter reads the blocks and reports only
+recipes from them in the game, so these three are expected. The 0.2.0-dev.32.24 and 32.25 linters read the blocks and report only
 KL502 infos for the cooked textures (the cook makes them on the player's machine); anything else it reports is not expected.
 
 Since 0.8.0 they also check the rules behind the screen (LedgerScreenTests): the stock's order and search, the chest
@@ -25,8 +25,9 @@ grids, short counts, the split amount and that a typed amount moves only on Ente
 with Kiln's UI preview (tools/ui-preview in the Kiln repository): the mod's built DLL in a preview scene, with a reading
 put into its panel.
 
-The manifest requires Kiln 0.2.0-dev.32.24 or newer (`"dependencies": {"kiln": ">=0.2.0-dev.32.24"}`),
-mod API 0.2.48 (since 0.9.0; 0.8.x needed 0.2.0-dev.32.9). Build and test with the published 32.24 SDK and TestKit, using
+The manifest requires Kiln 0.2.0-dev.32.25 or newer (`"dependencies": {"kiln": ">=0.2.0-dev.32.25"}`),
+mod API 0.2.49 (since 0.9.2; 0.9.0 and 0.9.1 needed 0.2.0-dev.32.24, 0.8.x needed 0.2.0-dev.32.9). Build and test with
+the published 32.25 SDK and TestKit, using
 the pinned NuGet feed. The same runtime
 floor applies in tests: Kiln.TestKit's real loader checks it. The SDK supplies `apiVersion` and `kilnBuild`.
 
