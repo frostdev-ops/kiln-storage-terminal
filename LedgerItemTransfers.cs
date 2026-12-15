@@ -40,7 +40,7 @@ internal sealed partial class LedgerCirculation
     }
 
     private StockStatus ValidateReader(EntityId sender, Visit visit, out EntityInfo ledger, out LedgerBase home,
-        out LedgerPlayer reader, out bool canBind)
+        out LedgerPlayer reader, out bool canBind, LedgerBase? originalHome = null)
     {
         ledger = null!;
         home = null!;
@@ -55,7 +55,8 @@ internal sealed partial class LedgerCirculation
         if (Inspect(_env, visit.Ledger) is not { } current || !Near(_env, sender, current.Position) ||
             !_env.IsPersistent(current.Entity)) return StockStatus.OpenLedger;
         if (_env.BaseOf(current.Entity) is not { } here || _env.BaseOf(sender) is not { } playerBase ||
-            !BaseAnchor.SameBaseByAltar(playerBase, here)) return StockStatus.OutsideBase;
+            !BaseAnchor.SameBaseByAltar(playerBase, here) ||
+            originalHome is not null && !BaseAnchor.SameBaseByAltar(originalHome, here)) return StockStatus.OutsideBase;
         ledger = current;
         home = here;
         reader = player;
@@ -194,7 +195,7 @@ internal sealed partial class LedgerCirculation
     // swapped by the game's own slot transfer (Kiln's Items.MoveWithin), then a fresh reading so the reader sees the result.
     // The caller checked the request, the visit and the reader (AccessInventories); this checks both slots, and the reader
     // again after the move.
-    private async Task<StockSnapshot> Rearrange(EntityId sender, Visit visit, LedgerItemRequest req, int byteLimit)
+    private async Task<StockSnapshot> Rearrange(EntityId sender, Visit visit, LedgerItemRequest req, int byteLimit, LedgerBase originalHome)
     {
         if (!_env.BackpackMovesAvailable) return StockSnapshot.Notice(req.Number, StockStatus.BagMovesOff);
         int moved = 0;
@@ -210,7 +211,7 @@ internal sealed partial class LedgerCirculation
                 outcome = BagOutcome(result);
             }
         }
-        var status = ValidateReader(sender, visit, out var ledger, out var home, out var reader, out bool canBind);
+        var status = ValidateReader(sender, visit, out var ledger, out var home, out var reader, out bool canBind, originalHome);
         if (status != StockStatus.Ready) return StockSnapshot.Notice(req.Number, status) with { Moved = moved };
         if (outcome == StockStatus.BagMovesOff) return StockSnapshot.Notice(req.Number, outcome) with { Moved = moved };
         var links = ReadBindings(_env, ledger);
@@ -270,7 +271,8 @@ internal sealed partial class LedgerCirculation
         {
             var status = ValidateReader(sender, visit, out var ledger, out var home, out var reader, out bool canBind);
             if (status != StockStatus.Ready) return Notice(status);
-            if (req.Action == LedgerItemAction.Rearrange) return await Rearrange(sender, visit, req, byteLimit);
+            var originalHome = home;
+            if (req.Action == LedgerItemAction.Rearrange) return await Rearrange(sender, visit, req, byteLimit, originalHome);
             if (!_env.CheckedMovesAvailable) return Notice(StockStatus.Unavailable);
             if (_env.GetItem(req.Item) is not { } item) return Notice(StockStatus.MoveRefused);
             int stackSize = item.IsGear ? 1 : Math.Max(1, item.MaxStack);
@@ -280,7 +282,7 @@ internal sealed partial class LedgerCirculation
             {
                 var (taken, refused) = await TakeFromChest(_env, sender, req, bindings, network, reader);
                 moved = taken;
-                status = ValidateReader(sender, visit, out ledger, out home, out reader, out canBind);
+                status = ValidateReader(sender, visit, out ledger, out home, out reader, out canBind, originalHome);
                 if (status != StockStatus.Ready) return Notice(status);
                 if (moved == 0 && refused is not StockStatus.NoMove) return Notice(refused);
                 var current = ReadBindings(_env, ledger);
@@ -301,16 +303,17 @@ internal sealed partial class LedgerCirculation
                 // Rebuild after every move. Skipping stale slots on this tick needs only one live graph.
                 if (needsRefresh)
                 {
-                    status = ValidateReader(sender, visit, out ledger, out home, out reader, out canBind);
+                    status = ValidateReader(sender, visit, out ledger, out home, out reader, out canBind, originalHome);
                     if (status != StockStatus.Ready) return Notice(status);
                     bindings = ReadBindings(_env, ledger);
                     network = CrossBaseNetwork.Resolve(_env, ledger, home, reader, requireEdit: false, bindings, LedgerRules.MaxBaseLinks);
                     needsRefresh = false;
                 }
                 var chest = step.Chest;
-                if (bindings?.Chests.Any(link => link.Id == chest.Binding.Id && link.Template == chest.Binding.Template) != true ||
+                if (bindings?.Chests.FirstOrDefault(link => link.Id == chest.Binding.Id && link.Template == chest.Binding.Template)
+                        is not { } currentBinding ||
                     !_env.TryGetEntityData<ChestMark>(chest.Owner, ChestKey, out var mark) ||
-                    !IsEndpoint(_env, chest.Owner, chest.Binding, mark, network)) continue;
+                    !IsEndpoint(_env, chest.Owner, currentBinding, mark, network)) continue;
                 if (_env.ReadInventory(chest.Owner) is not { Initialized: true, IsPlayer: false, IsNpc: false } inv ||
                     inv.Slots.FirstOrDefault(s => s.Slot == step.Slot.Slot && s.Category == InventoryCategory.Generic) is not { } slot ||
                     !SameStack(slot, step.Slot)) continue;
@@ -356,7 +359,7 @@ internal sealed partial class LedgerCirculation
                 }
                 if (toEmpty || req.Quantity == 0 || moved >= wanted || result.Done < amount) break;
             }
-            status = ValidateReader(sender, visit, out ledger, out home, out reader, out canBind);
+            status = ValidateReader(sender, visit, out ledger, out home, out reader, out canBind, originalHome);
             if (status != StockStatus.Ready) return Notice(status);
             if (moved == 0 && outcome is not StockStatus.NoMove) return Notice(outcome);
             var links = ReadBindings(_env, ledger);
@@ -365,6 +368,7 @@ internal sealed partial class LedgerCirculation
                 moved > 0 ? StockStatus.Moved : StockStatus.NoMove, preparedBase: ActivePreparedBaseName(sender, reader))
                 with { Moved = moved, Pages = canBind ? CountPages(_env, sender, ledger, links) : default };
         }
+        catch (OperationCanceledException) { return Notice(StockStatus.Unavailable); }
         catch (KilnUnavailableException) { return Notice(StockStatus.Unavailable); }
         catch (InvalidDataException) { return Notice(StockStatus.Unavailable); }
         finally

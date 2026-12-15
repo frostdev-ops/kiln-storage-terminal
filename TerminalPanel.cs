@@ -45,6 +45,7 @@ internal sealed partial class TerminalPanel(Func<LedgerRequest, bool> request, F
     private bool _canBind;
     private bool _stale;
     private bool _oversized;
+    private bool BindingsOmitted => _oversized && _bindings.Length == 0;
     private int _relays;
     private PageCounts _pages;
     private string _message = "";
@@ -57,6 +58,8 @@ internal sealed partial class TerminalPanel(Func<LedgerRequest, bool> request, F
     private BindingRow[] _bindings = [];
     private NearbyRow[] _nearby = [];
     private bool _showNearby;
+    private bool _otherPages;
+    private int _bindingRoom;
     private int _tab;
     private bool _focusSearch;
     private readonly TerminalGridScroll _stockScroll = new();
@@ -202,6 +205,8 @@ internal sealed partial class TerminalPanel(Func<LedgerRequest, bool> request, F
         CloseSplit();
         Interlocked.Exchange(ref _faceBackPressed, 0);
         _ready = _canBind = _showNearby = _stale = _oversized = false;
+        _otherPages = false;
+        _bindingRoom = 0;
         _pending = null;
         _confirm = null;
         _limit = LedgerRules.DefaultBindings;
@@ -267,6 +272,7 @@ internal sealed partial class TerminalPanel(Func<LedgerRequest, bool> request, F
                     {
                         _stale = _ready;
                         CloseNearby();
+                        CloseLinkTargets();
                     }
                     SetMessage("The ledger could not reach the host. Try again.", warning: true);
                 }
@@ -333,14 +339,15 @@ internal sealed partial class TerminalPanel(Func<LedgerRequest, bool> request, F
             if (!IsCurrentReading(snapshot.Number)) return;
             var pending = _pending!;
             _pending = null;
-            if (snapshot.Status is StockStatus.Nearby or StockStatus.NoPages or StockStatus.PageRoom or StockStatus.PageSlot ||
+            if (snapshot.Status is StockStatus.Nearby or StockStatus.LinkTargets or StockStatus.NoPages or StockStatus.PageRoom or StockStatus.PageSlot ||
                 pending.ChangesPages && snapshot.Status is StockStatus.OpenOrdinaryChest or StockStatus.Full or StockStatus.MoveRefused)
                 _pages = snapshot.Pages;
             _reach = snapshot.Reach;
             _baseLinkLimit = snapshot.BaseLinkLimit;
             if (snapshot.Status == StockStatus.LinkTargets)
             {
-                if (!_showLinkTargets) _chestFilter = "";
+                _otherPages = snapshot.OtherPages;
+                if (!_showLinkTargets) _linkFilter = "";
                 _showLinkTargets = true;
                 _showNearby = false;
                 _chestView.PickChanged(Environment.TickCount64);
@@ -358,6 +365,8 @@ internal sealed partial class TerminalPanel(Func<LedgerRequest, bool> request, F
             }
             if (snapshot.Status == StockStatus.Nearby)
             {
+                _otherPages = snapshot.OtherPages;
+                _bindingRoom = Math.Max(0, snapshot.Limit - snapshot.Bound);
                 _showNearby = true;
                 _showLinkTargets = false;
                 // Back to the bound chests reads the picked one again
@@ -406,8 +415,8 @@ internal sealed partial class TerminalPanel(Func<LedgerRequest, bool> request, F
                 StockStatus.NoMove => "No items taken. The chest may be empty or your backpack full.",
                 StockStatus.BaseAuthorized => "This Flame Altar base is authorized for your cross-base links.",
                 StockStatus.LinkPrepared => string.IsNullOrEmpty(snapshot.PreparedBase)
-                    ? "Cross-base link started. Open a Flamebound Ledger in another of your bases to complete it."
-                    : $"Cross-base link started from {snapshot.PreparedBase}. Open a ledger in another of your bases to complete it.",
+                    ? "Target prepared for ten minutes. Choose Link another base at the ledger you want to read."
+                    : $"{snapshot.PreparedBase} is first in Link another base for ten minutes. Open the ledger you want to read.",
                 StockStatus.BaseLinked => "Cross-base link added.",
                 StockStatus.BaseUnlinked => "Cross-base link removed.",
                 _ when pending.Action is LedgerAction.BindNearby or LedgerAction.BindAllNearby =>
@@ -450,7 +459,7 @@ internal sealed partial class TerminalPanel(Func<LedgerRequest, bool> request, F
             : $"{bound:N0} chests bound, one Ledger Page each.";
         if (skipped <= 0) return text;
         warn = true;
-        return $"{text} {skipped:N0} {(skipped == 1 ? "chest was" : "chests were")} skipped: not enough Ledger Pages.";
+        return $"{text} {skipped:N0} {(skipped == 1 ? "chest was" : "chests were")} skipped. Check the binding limit, pages, reach and access.";
     }
 
     private static string UnbindMessage(PageRefund refund, ref bool warn)
@@ -516,6 +525,7 @@ internal sealed partial class TerminalPanel(Func<LedgerRequest, bool> request, F
         {
             _stale = _ready;
             CloseNearby();
+            CloseLinkTargets();
         }
 
         var message = status switch
@@ -799,7 +809,7 @@ internal sealed partial class TerminalPanel(Func<LedgerRequest, bool> request, F
         LedgerAction.QuickStack => "Depositing matching items…",
         LedgerAction.AuthorizeBase => "Authorizing this base…",
         LedgerAction.PrepareLink => "Preparing cross-base link…",
-        LedgerAction.ScanLinkTargets => "Finding linked bases…",
+        LedgerAction.ScanLinkTargets => "Finding link targets…",
         LedgerAction.LinkBase => "Linking base…",
         LedgerAction.UnlinkBase => "Removing base link…",
         null when command.ItemAction == LedgerItemAction.TakeFromChest => "Taking from the chest…",

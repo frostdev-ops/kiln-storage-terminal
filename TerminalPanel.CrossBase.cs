@@ -3,7 +3,7 @@ using Kiln;
 namespace KilnStorageTerminal;
 
 // Cross-base linking UI on the Chests tab (0.10.0): the Cross-base links row and inspector (home base authorization,
-// Start link from this ledger, linked bases with live states and Unlink, Link another base) plus the Link targets picker.
+// prepared targets, linked bases with live states and Unlink, Link another base) plus the Link targets picker.
 internal sealed partial class TerminalPanel
 {
     internal static readonly Guid CrossBaseRow = new("f1a3e000-0000-4000-8000-00000000b45e");
@@ -11,6 +11,7 @@ internal sealed partial class TerminalPanel
     private BaseLinkRow[] _baseLinks = [];
     private LinkTargetRow[] _linkTargets = [];
     private bool _showLinkTargets;
+    private string _linkFilter = "";
     private Guid _chosenLinkTarget;
     private int _baseLinkLimit = LedgerRules.DefaultBaseLinks;
     private BaseAuthState _homeAuth;
@@ -21,6 +22,7 @@ internal sealed partial class TerminalPanel
         _baseLinks = [];
         _linkTargets = [];
         _showLinkTargets = false;
+        _linkFilter = "";
         _chosenLinkTarget = Guid.Empty;
         _baseLinkLimit = LedgerRules.DefaultBaseLinks;
         _homeAuth = BaseAuthState.Unknown;
@@ -40,9 +42,10 @@ internal sealed partial class TerminalPanel
         BaseLinkState.Active => ("Active", UiTone.Ok),
         BaseLinkState.NoAccess => ("No access", UiTone.Warn),
         BaseLinkState.BaseMissing => ("Base missing", UiTone.Bad),
-        BaseLinkState.AnchorMissing => ("Anchor gone", UiTone.Warn),
+        BaseLinkState.AnchorMissing => ("Anchor unavailable", UiTone.Warn),
         BaseLinkState.Disabled => ("Disabled", UiTone.Warn),
         BaseLinkState.SameBase => ("Same base", UiTone.Neutral),
+        BaseLinkState.OutOfReach => ("Out of reach", UiTone.Warn),
         _ => ("Unavailable", UiTone.Warn)
     };
 
@@ -85,14 +88,14 @@ internal sealed partial class TerminalPanel
         else if (_baseLinks.Length == 0)
         {
             subtitle = !string.IsNullOrEmpty(_preparedBase)
-                ? $"Ready to link from {_preparedBase}"
+                ? $"Prepared target · {_preparedBase}"
                 : "Same base only · Link another base";
         }
         else
         {
-            int active = _baseLinks.Count(l => l.State is BaseLinkState.Active or BaseLinkState.SameBase);
-            int broken = _baseLinks.Length - active;
-            subtitle = $"{active:N0} of {Plural(_baseLinks.Length, "linked base", "linked bases")} active";
+            int active = _baseLinks.Count(l => l.State == BaseLinkState.Active);
+            int broken = _baseLinks.Count(l => l.State is not (BaseLinkState.Active or BaseLinkState.SameBase));
+            subtitle = $"{active:N0} of {Plural(_baseLinks.Length, "link", "links")} active";
             if (broken > 0)
             {
                 badge = $"{broken:N0} blocked";
@@ -100,8 +103,8 @@ internal sealed partial class TerminalPanel
             }
             else
             {
-                badge = $"{active:N0} linked";
-                tone = UiTone.Ok;
+                badge = active == _baseLinks.Length ? "Linked" : "Same base";
+                tone = active == _baseLinks.Length ? UiTone.Ok : UiTone.Neutral;
             }
         }
         return new UiRowContent
@@ -156,16 +159,16 @@ internal sealed partial class TerminalPanel
             }
             if (_homeAuth is BaseAuthState.KilnManaged or BaseAuthState.ClaimedByYou)
             {
-                if (LedgerLook.BodyButton(k, bx0, bx1, y + k.U(10), "Start link from this ledger##ledger.preparelink",
+                if (LedgerLook.BodyButton(k, bx0, bx1, y + k.U(10), "Prepare this ledger as a target##ledger.preparelink",
                         UiButtonKind.Secondary, actionable, out var pb))
                     Send(LedgerAction.PrepareLink);
-                _ = ui.InfoTip("Prepare a link from this ledger, then open a Flamebound Ledger in another of your bases to link them.");
+                _ = ui.InfoTip("For ten minutes, this ledger appears first when you choose Link another base at the ledger you want to read.");
                 y = pb;
             }
         }
 
         y = k.Divider(bx0, bx1, y + k.U(10), "Linked bases", _baseLinkLimit > 0 ? $"limit {_baseLinkLimit:N0}" : "off");
-        if (_baseLinks.Length == 0)
+        if (_baseLinks.Length == 0 && _baseLinkLimit > 0)
         {
             y += k.Paragraph(bx0, y, bx1 - bx0,
                 "The host or an admin can use /ledger authorize at an unassigned base and /ledger trust to share access. Then choose Link another base.",
@@ -178,7 +181,7 @@ internal sealed partial class TerminalPanel
                 var (words, tone) = BaseLinkStateDisplay(link.State);
                 var token = tone switch { UiTone.Ok => UiToken.Ok, UiTone.Warn => UiToken.Warn, UiTone.Bad => UiToken.Bad, _ => UiToken.Sub };
                 y = k.Pair(bx0, bx1, y, $"{link.Name} ({LinkKindLabel(link.Kind)})", words, token);
-                if (_canBind)
+                if (_canBind && (_homeAuth is BaseAuthState.KilnManaged or BaseAuthState.ClaimedByYou))
                 {
                     using var id = ui.Id($"unlink-{link.Id:N}");
                     if (LedgerLook.BodyButton(k, bx0, bx1, y + k.U(4), "Unlink##ledger.unlinkbase",
@@ -192,7 +195,7 @@ internal sealed partial class TerminalPanel
         LedgerLook.EndBody(k, bx0, bx1, y + k.U(6));
 
         if (!_canBind || _baseLinkLimit <= 0) return;
-        bool canAdd = actionable && _baseLinks.Length < _baseLinkLimit &&
+        bool canAdd = actionable && !BindingsOmitted && _baseLinks.Length < _baseLinkLimit &&
             _homeAuth is BaseAuthState.KilnManaged or BaseAuthState.ClaimedByYou;
         var w = LedgerLook.ButtonWidth(k, "Link another base", 190);
         ui.PlaceNextWidget(x1 - w, bottom - bh, x1, bottom);
@@ -205,9 +208,12 @@ internal sealed partial class TerminalPanel
 
     private void DrawLinkTargetsBook(UiDraw ui, UiKit k, UiRect book, UiRect search, UiRect list, UiRect foot)
     {
-        k.BookHead(book, "Link another base", _linkTargets.Length == 0 ? "None found" : $"{_linkTargets.Length:N0} available");
-        ChestSearch(ui, k, search);
-        var rows = FilterLinkTargets(_linkTargets, _chestFilter);
+        k.BookHead(book, "Link another base", _linkTargets.Length == 0 ? "None found" :
+            _otherPages ? $"{_linkTargets.Length:N0} on this page" : $"{_linkTargets.Length:N0} available");
+        ui.PlaceNextWidget(search.X, search.Y, search.X + search.Width, search.Y + search.Height);
+        if (ui.SearchField("##ledger.links.search", ref _linkFilter, "Search by base or link type",
+                new UiWidgetOptions { NoFindKeys = true })) _chestRows.ScrollToTop();
+        var rows = FilterLinkTargets(_linkTargets, _linkFilter);
         int picked = _chosenLinkTarget == Guid.Empty ? 0 : Array.FindIndex(rows, r => r.TargetId == _chosenLinkTarget);
         if (picked < 0) picked = 0;
         _chestRows.Selected = picked;
@@ -215,7 +221,12 @@ internal sealed partial class TerminalPanel
         if (ui.BeginChild("##ledger.linktargets", list.Width, list.Height, UiChildFlags.NavFlattened,
                 UiWindowFlags.NoBackground | UiWindowFlags.NoScrollbar | UiWindowFlags.NoScrollWithMouse))
         {
-            if (rows.Length == 0)
+            if (rows.Length == 0 && _linkTargets.Length > 0)
+            {
+                if (k.EmptyState(list, "No matching targets.", "Try another base name or link type.",
+                        "Clear search##ledger.clearlinks", new UiWidgetOptions())) _linkFilter = "";
+            }
+            else if (rows.Length == 0)
             {
                 if (k.EmptyState(list, "No other authorized bases found.",
                         "Check /ledger status at both bases. Ask the host for access or place a ledger or relay in the other base.",
@@ -254,7 +265,7 @@ internal sealed partial class TerminalPanel
         var mid = k.BookFoot(foot, $"{_baseLinks.Length:N0} of {_baseLinkLimit:N0} linked");
         if (LedgerLook.FootButton(k, foot.X + foot.Width, mid, "Back##ledger.linktargets.back", _pending is null, out var left))
             CloseLinkTargets();
-        if (LedgerLook.FootButton(k, left - k.U(12), mid, "Scan again##ledger.rescanlinks", _pending is null && _canBind, out _))
+        if (LedgerLook.FootButton(k, left - k.U(12), mid, _otherPages ? "Next page##ledger.rescanlinks" : "Scan again##ledger.rescanlinks", _pending is null && _canBind, out _))
             Send(LedgerAction.ScanLinkTargets);
     }
 
@@ -280,7 +291,7 @@ internal sealed partial class TerminalPanel
             y = k.Divider(bx0, bx1, y, "Link");
             y = k.Pair(bx0, bx1, y, "Base", chosen.Name);
             y = k.Pair(bx0, bx1, y, "Kind", LinkKindLabel(chosen.Kind));
-            if (chosen.Prepared) y = k.Pair(bx0, bx1, y, "Pairing", "Started from that ledger", UiToken.Ok);
+            if (chosen.Prepared) y = k.Pair(bx0, bx1, y, "Pairing", "Prepared target", UiToken.Ok);
             LedgerLook.EndBody(k, bx0, bx1, y + k.U(6));
 
             var (a0, a1, b0, b1) = LedgerLook.TwoButtons(k, x0, x1, "Link base", "Back");

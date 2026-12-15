@@ -11,6 +11,9 @@ internal static class LedgerCrossBaseCommands
         if (!ResolvePlayerBase(env, playerEntity, requireEdit: false, out var player, out var home, out var error))
             return error;
 
+        if (LedgerRules.MaxBaseLinks == 0)
+            return $"{BaseAnchor.From(home).DisplayName} · Cross-base links are disabled by the host (maxBaseLinks = 0).";
+
         BaseClaimStore? claims;
         try { claims = CrossBasePolicy.ReadClaims(env); }
         catch (InvalidDataException) { return "Flamebound Ledger base authorization data could not be read."; }

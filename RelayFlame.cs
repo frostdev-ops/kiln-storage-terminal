@@ -34,7 +34,7 @@ internal sealed class RelayFlame
     private long _nextPulse;
     private int _flowCursor;
     private int _glowCursor;
-    private sealed record SavedChest(BaseId Home, Guid Template, WorldPosition Position);
+    private sealed record SavedChest(LedgerBase Home, Guid Template, WorldPosition Position);
 
     internal RelayFlame() : this(KilnLedgerEnvironment.Instance) { }
     internal RelayFlame(ILedgerEnvironment env) => _env = env ?? throw new ArgumentNullException(nameof(env));
@@ -62,14 +62,23 @@ internal sealed class RelayFlame
             var baseRelays = new Dictionary<BaseId, List<(EntityInfo Info, RelayLook Look)>>();
             var baseLedgers = new Dictionary<BaseId, List<EntityInfo>>();
 
+            // Cache geometry for this pulse only. Each observer still resolves their own permissions.
+            IEnumerable<WorldPosition> RelaysForPulse(LedgerBase home)
+            {
+                if (!baseRelays.TryGetValue(home.Id, out var found))
+                {
+                    found = LedgerReach.FindRelays(_env, home, home.Min);
+                    baseRelays[home.Id] = found;
+                    foreach (var (info, look) in found)
+                        lifts[info.Position] = Lift(Turn(_env.WorldTransformOf(info.Entity), info.YawDegrees), look.Flame);
+                }
+                return found.Select(r => r.Info.Position);
+            }
+
             foreach (var home in allBases)
             {
                 var nearby = viewers.Where(v => NearBase(v, home)).ToArray();
                 if (nearby.Length == 0) continue;
-                var found = LedgerReach.FindRelays(_env, home, nearby[0]);
-                baseRelays[home.Id] = found;
-                foreach (var (info, look) in found)
-                    lifts[info.Position] = Lift(Turn(_env.WorldTransformOf(info.Entity), info.YawDegrees), look.Flame);
                 var ledgers = LedgerReach.FindPropEntities(_env, ledgerGuid, home, nearby[0]);
                 baseLedgers[home.Id] = ledgers;
                 foreach (var placed in ledgers)
@@ -77,7 +86,7 @@ internal sealed class RelayFlame
             }
 
             if (_env.EntityDataAvailable && _env.WorldDataReady)
-                marked = ReadMarkedChests(_env);
+                marked = ReadMarkedChests(_env, baseLedgers);
 
             // Compute visible links and glows per observer so cross-base links are only shown to observers authorized for them.
             var perObserver = new Dictionary<EntityId, (HashSet<WorldPosition> Glows, HashSet<RelayEdge> Streams)>();
@@ -87,7 +96,6 @@ internal sealed class RelayFlame
             foreach (var (homeId, ledgers) in baseLedgers)
             {
                 if (ledgers.Count == 0 || baseIndex.Get(homeId) is not { } home) continue;
-                var localRelays = baseRelays.GetValueOrDefault(homeId)?.Select(r => r.Info.Position).ToList() ?? [];
                 foreach (var placed in ledgers)
                 {
                     LedgerCirculation.LedgerBindings? bindings = null;
@@ -100,9 +108,10 @@ internal sealed class RelayFlame
 
                     if (!hasCrossBase)
                     {
-                        var reach = new LedgerReach(placed.Position, localRelays);
+                        if (!viewers.Any(v => NearBase(v, home))) continue;
+                        var reach = new LedgerReach(placed.Position, RelaysForPulse(home));
                         IEnumerable<RelayEdge> links = marked is not null
-                            ? CollectLinks(placed, new HashSet<BaseId> { homeId }, reach, marked)
+                            ? CollectLinks(bindings, homeId, reach, marked)
                             : reach.Edges;
                         foreach (var (player, pos) in observers)
                         {
@@ -117,22 +126,15 @@ internal sealed class RelayFlame
                     foreach (var (player, pos) in observers)
                     {
                         var eye = pos!.Value;
-                        var net = CrossBaseNetwork.Resolve(_env, placed, home, player, requireEdit: false, bindings, LedgerRules.MaxBaseLinks);
-                        // Ensure lifts exist for relays in any linked base visible to this observer.
-                        foreach (var allowedId in net.AllowedBases)
-                        {
-                            if (baseRelays.ContainsKey(allowedId) || baseIndex.Get(allowedId) is not { } linkedBase) continue;
-                            if (!NearBase(eye, linkedBase)) continue;
-                            var found = LedgerReach.FindRelays(_env, linkedBase, eye);
-                            baseRelays[allowedId] = found;
-                            foreach (var (info, look) in found)
-                                lifts[info.Position] = Lift(Turn(_env.WorldTransformOf(info.Entity), info.YawDegrees), look.Flame);
-                        }
+                        var net = CrossBaseNetwork.Resolve(_env, placed, home, player, requireEdit: false, bindings,
+                            LedgerRules.MaxBaseLinks, relaysForPulse: RelaysForPulse);
                         if (!net.AllowedBases.Any(id => baseIndex.Get(id) is { } b && NearBase(eye, b))) continue;
                         IEnumerable<RelayEdge> links = marked is not null
-                            ? CollectLinks(placed, net.AllowedBases, net.Reach, marked)
+                            ? CollectLinks(bindings, homeId, net.Reach, marked, net)
                             : net.Reach.Edges;
                         var target = perObserver[player.Entity];
+                        foreach (var relay in net.LinkedRelays)
+                            if (eye.DistanceTo(relay) <= ViewDistance) target.Glows.Add(relay);
                         CollectVisible(net.Reach, links, [eye], target.Glows, target.Streams);
                     }
                 }
@@ -193,19 +195,30 @@ internal sealed class RelayFlame
         _flowCursor = _glowCursor = 0;
     }
 
-    // Sample only the mod's saved chest markers, once for all the nearby ledgers. Inventory
+    // Sample the mod's saved chest markers and distant ledgers once per pulse. Inventory
     // contents and player bags are unnecessary for the ambient effect.
-    private static Dictionary<Guid, SavedChest> ReadMarkedChests(ILedgerEnvironment env)
+    private static Dictionary<Guid, SavedChest> ReadMarkedChests(ILedgerEnvironment env,
+        Dictionary<BaseId, List<EntityInfo>>? ledgers = null)
     {
         var chests = new Dictionary<Guid, SavedChest>();
+        var nearby = ledgers?.Keys.ToHashSet();
         foreach (var entity in env.EntityDataEntities())
         {
-            if (!env.TryGetEntityData<LedgerCirculation.ChestMark>(entity, LedgerCirculation.ChestKey, out var mark) ||
-                !env.IsPersistent(entity) || env.Inspect(entity) is not { Template: { } template } info ||
-                !LedgerCirculation.IsStorageChest(template) ||
+            if (env.Inspect(entity) is not { Template: { } template } info) continue;
+            // A reader can be alone at the far end. Offscreen ledgers with saved links
+            // are already in this enumeration, so no world-wide spawn search is needed.
+            if (nearby is not null && LedgerRules.MaxBaseLinks > 0 && LedgerCirculation.IsLedger(info) &&
+                env.IsPersistent(entity) && env.BaseOf(entity) is { } source && !nearby.Contains(source.Id))
+            {
+                if (!ledgers!.TryGetValue(source.Id, out var list)) ledgers[source.Id] = list = [];
+                list.Add(info);
+                continue;
+            }
+            if (!LedgerCirculation.IsStorageChest(template) || !env.IsPersistent(entity) ||
+                !env.TryGetEntityData<LedgerCirculation.ChestMark>(entity, LedgerCirculation.ChestKey, out var mark) ||
                 !LedgerCirculation.SamePlacement(mark.SpawnTime, mark.Position, info) ||
                 env.BaseOf(entity) is not { } home) continue;
-            chests.TryAdd(mark.Id, new(home.Id, template, info.Position));
+            chests.TryAdd(mark.Id, new(home, template, info.Position));
         }
         return chests;
     }
@@ -213,25 +226,25 @@ internal sealed class RelayFlame
     [RequiresCapability("kiln.saves")]
     [RequiresCapability("kiln.spawn")]
     [RequiresCapability("stations.read")]
-    internal static IReadOnlyList<RelayEdge> Links(EntityInfo ledger, BaseId home, LedgerReach reach) =>
-        CollectLinks(KilnLedgerEnvironment.Instance, ledger, new HashSet<BaseId> { home }, reach, ReadMarkedChests(KilnLedgerEnvironment.Instance));
-
-    private IReadOnlyList<RelayEdge> CollectLinks(EntityInfo ledger, IReadOnlySet<BaseId> allowedBases, LedgerReach reach,
-        Dictionary<Guid, SavedChest> chests) =>
-        CollectLinks(_env, ledger, allowedBases, reach, chests);
-
-    private static IReadOnlyList<RelayEdge> CollectLinks(ILedgerEnvironment env, EntityInfo ledger, IReadOnlySet<BaseId> allowedBases,
-        LedgerReach reach, Dictionary<Guid, SavedChest> chests)
+    internal static IReadOnlyList<RelayEdge> Links(EntityInfo ledger, BaseId home, LedgerReach reach)
     {
         LedgerCirculation.LedgerBindings? bindings;
-        try { bindings = LedgerCirculation.ReadBindings(env, ledger); }
+        try { bindings = LedgerCirculation.ReadBindings(ledger); }
         catch (InvalidDataException) { return reach.Edges; }
+        return CollectLinks(bindings, home, reach, ReadMarkedChests(KilnLedgerEnvironment.Instance));
+    }
+
+    private static IReadOnlyList<RelayEdge> CollectLinks(LedgerCirculation.LedgerBindings? bindings, BaseId home,
+        LedgerReach reach, Dictionary<Guid, SavedChest> chests, CrossBaseNetwork? network = null)
+    {
         if (bindings is null) return reach.Edges;
         var edges = new List<RelayEdge>(reach.Edges);
         foreach (var link in bindings.Chests)
         {
             if (chests.TryGetValue(link.Id, out var chest) && chest.Template == link.Template &&
-                allowedBases.Contains(chest.Home) && reach.ChestEdge(chest.Position) is { } edge)
+                (network is null ? link.Base is null && chest.Home.Id == home :
+                    network.Reaches(chest.Home, chest.Position, link.Base)) &&
+                reach.ChestEdge(chest.Position) is { } edge)
                 edges.Add(edge);
         }
         return edges;

@@ -214,9 +214,11 @@ internal sealed record StockSnapshot(uint Number, StockStatus Status, StockRow[]
     internal NearbyRow[] Candidates { get; init; } = [];
     internal BaseLinkRow[] BaseLinks { get; init; } = [];
     internal LinkTargetRow[] LinkTargets { get; init; } = [];
+    /// <summary>Another scan cycles to the next page of choices in this visit.</summary>
+    internal bool OtherPages { get; init; }
     internal int Moved { get; init; }
     internal int Relays { get; init; }
-    /// <summary>Chests a bind wrote, and chests it left unbound (mostly for lack of pages).</summary>
+    /// <summary>Chests a bind wrote, or the number of occupied bindings during a nearby scan.</summary>
     internal int Bound { get; init; }
     internal int Skipped { get; init; }
     internal PageRefund Refund { get; init; }
@@ -238,7 +240,7 @@ internal sealed record StockSnapshot(uint Number, StockStatus Status, StockRow[]
     internal const int MaxLinkTargets = 64;
     internal const int MaxNameBytes = 80;
     // 0.10.0 (channel 11): 42 bytes from 0.8.2 + packed (BaseLinkLimit|HomeAuth) (1) + BaseLinks count (1) +
-    // LinkTargets count (1) + PreparedBase length (1) = 46 bytes when empty.
+    // LinkTargets count (1) + PreparedBase length (1) = 46 bytes when empty. Pickers add the OtherPages flag.
     internal const int HeaderBytes = 46;
     // 0.8.1: each row's flags (one byte); 0.8.2: its look (four).
     internal const int RowBytes = 17 + ItemLook.Bytes;
@@ -261,6 +263,7 @@ internal sealed record StockSnapshot(uint Number, StockStatus Status, StockRow[]
         }
         w.Byte(checked((byte)Candidates.Length));
         foreach (var nearby in Candidates) w.Entity(nearby.Entity).UInt16(nearby.Distance).String(nearby.Name).String(nearby.BaseName ?? "");
+        if (Status is StockStatus.Nearby or StockStatus.LinkTargets) w.Bool(OtherPages);
         w.Int32(Moved).Byte(checked((byte)Relays));
         w.Byte(checked((byte)Bound)).Byte(checked((byte)Skipped)).Byte((byte)Refund)
             .UInt16(Clamp(Pages.Carried)).UInt16(Clamp(Pages.Spare)).UInt16(Clamp(Pages.Stored));
@@ -328,6 +331,7 @@ internal sealed record StockSnapshot(uint Number, StockStatus Status, StockRow[]
             var distance = r.UInt16();
             nearby[i] = new(entity, r.String(MaxNameBytes), distance, r.String(BaseAnchor.MaxNameBytes));
         }
+        bool otherPages = (status is StockStatus.Nearby or StockStatus.LinkTargets) && r.Bool();
         var moved = r.Int32();
         var relays = r.Byte();
         if (moved < 0 || relays > LedgerReach.MaxRelays) throw new NetFormatException("Invalid moved count.");
@@ -390,7 +394,7 @@ internal sealed record StockSnapshot(uint Number, StockStatus Status, StockRow[]
         LedgerWire.End(ref r);
         return new(number, status, rows, bindings, canBind)
         {
-            Candidates = nearby, BaseLinks = baseLinks, LinkTargets = linkTargets,
+            Candidates = nearby, BaseLinks = baseLinks, LinkTargets = linkTargets, OtherPages = otherPages,
             Moved = moved, Relays = relays, Bound = bound, Skipped = skipped, Refund = refund, Pages = pages,
             Limit = limit, Reach = reach, BaseLinkLimit = baseLinkLimit, HomeAuth = homeAuth, PreparedBase = preparedBase,
             Chest = chest
@@ -431,12 +435,20 @@ internal sealed record StockSnapshot(uint Number, StockStatus Status, StockRow[]
     // the nickname (the name the ledger shows) keeps at least half and the chest's own name the rest (none below 3 bytes).
     internal static BindingRow FitNames(BindingRow link, int bytes)
     {
-        var cleared = link with { BaseName = "" };
-        if (!cleared.Nicknamed) return cleared with { Name = LedgerWire.FitName(cleared.Name, bytes), Nickname = "" };
-        int ownBytes = Encoding.UTF8.GetByteCount(cleared.Name);
-        var nickname = LedgerWire.FitName(cleared.Nickname, Math.Max(3, Math.Max(bytes / 2, bytes - ownBytes)));
+        // CrossBase is derived from BaseName. Never make a remote binding look local to
+        // the client just because the packet is small.
+        if (link.CrossBase)
+        {
+            var label = bytes < 6 ? "?" : LedgerWire.FitName(link.BaseName, Math.Max(3, bytes / 3));
+            link = link with { BaseName = label };
+            bytes -= Encoding.UTF8.GetByteCount(label);
+            if (bytes < 3) return link.Nicknamed ? link with { Name = "", Nickname = "?" } : link with { Name = "?" };
+        }
+        if (!link.Nicknamed) return link with { Name = LedgerWire.FitName(link.Name, bytes), Nickname = "" };
+        int ownBytes = Encoding.UTF8.GetByteCount(link.Name);
+        var nickname = LedgerWire.FitName(link.Nickname, Math.Max(3, Math.Max(bytes / 2, bytes - ownBytes)));
         int rest = bytes - Encoding.UTF8.GetByteCount(nickname);
-        return cleared with { Nickname = nickname, Name = rest >= 3 ? LedgerWire.FitName(cleared.Name, rest) : "" };
+        return link with { Nickname = nickname, Name = rest >= 3 ? LedgerWire.FitName(link.Name, rest) : "" };
     }
 
     // Link and nearby scans share space with existing links. Reserve half the packet for choices, even at 1 KiB.
@@ -510,7 +522,14 @@ internal sealed record StockSnapshot(uint Number, StockStatus Status, StockRow[]
             int linksBytes = packet.BaseLinks.Sum(bl => 16 + 1 + 1 + 1 + Encoding.UTF8.GetByteCount(bl.Name));
             int prepBytes = Encoding.UTF8.GetByteCount(packet.PreparedBase);
             int nameBytes = (limit - HeaderBytes - viewBytes - linksBytes - prepBytes) / bindings.Length - fixedBytesPerBinding;
-            if (nameBytes < 3) return Notice(number, StockStatus.TooLarge);
+            if (nameBytes < 3)
+            {
+                // An editor still needs the link ids to undo a link that pushed this
+                // reading over the host's limit. Never send a partial list of bindings.
+                if (packet.BaseLinks.Length > 0 && HeaderBytes + linksBytes <= limit)
+                    return packet with { Status = StockStatus.TooLarge, Bindings = [], Chest = null };
+                return Notice(number, StockStatus.TooLarge);
+            }
             packet = packet with { Bindings = bindings.Select(link => FitNames(link, nameBytes)).ToArray() };
             header.Clear();
             packet.Encode(header);

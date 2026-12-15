@@ -58,10 +58,13 @@ internal sealed partial class LedgerCirculation
         public uint? LastRangeNumber;
         public (uint Number, BaseAnchor Base)? Survey;
         public WorldPosition[] SurveyCenters = [];
+        public int SurveyRadius;
         public long NextRange;
         public long NextRead;
         public long NextChange;
         public BaseAnchor? ScannedHome;
+        public int NextChest;
+        public int NextLink;
         public Witness[] Candidates = [];
         public LinkCandidate[] LinkCandidates = [];
     }
@@ -139,6 +142,7 @@ internal sealed partial class LedgerCirculation
         if (home is null || ledger is null) return LedgerRangeSnapshot.Notice(request.Number, status);
         var centers = SurveyCenters(ledger, home, reader, out int radius);
         _visits[sender].SurveyCenters = centers;
+        _visits[sender].SurveyRadius = radius;
         return new(request.Number, StockStatus.Ready, centers) { ChestRadius = radius };
     }
 
@@ -163,7 +167,8 @@ internal sealed partial class LedgerCirculation
     // Terrain collection can span frames. Verify the reader again before returning the completed survey.
     internal bool CanReadSurvey(EntityId sender, LedgerRangeRequest request) =>
         SurveyAccess(sender, request, begin: false, out var ledger, out var home, out var reader) == StockStatus.Ready &&
-        _visits[sender].SurveyCenters.SequenceEqual(SurveyCenters(ledger!, home!, reader, out _));
+        _visits[sender].SurveyCenters.SequenceEqual(SurveyCenters(ledger!, home!, reader, out var radius)) &&
+        _visits[sender].SurveyRadius == radius;
 
     private StockStatus SurveyAccess(EntityId sender, LedgerRangeRequest request, bool begin,
         out EntityInfo? ledgerInfo, out LedgerBase? home, out LedgerPlayer reader)
@@ -283,16 +288,12 @@ internal sealed partial class LedgerCirculation
         // Chests carrying a neighbour's mark after a restart give it back first, whichever ledger binds it: a bound chest
         // is then not offered again, and binding a chest cannot write its own mark over another chest's.
         RehomeMarks(env);
-        var limit = LedgerRules.MaxBindings - bound.Count;
-        if (limit <= 0) return StockSnapshot.Notice(number, StockStatus.Full);
+        if (bound.Count >= LedgerRules.MaxBindings) return StockSnapshot.Notice(number, StockStatus.Full);
 
         var candidates = new List<(EntityInfo Info, double Distance, string Name, string BaseName, BaseAnchor Base)>();
         var seenEntities = new HashSet<EntityId>();
         foreach (var baseId in network.AllowedBases)
         {
-            var liveBase = network.Index.Get(baseId);
-            string baseLabel = liveBase is null || BaseAnchor.SameBaseByAltar(liveBase, network.Home)
-                ? "" : BaseAnchor.From(liveBase).DisplayName;
             foreach (var entity in env.BaseChests(baseId))
             {
                 if (!seenEntities.Add(entity)) continue;
@@ -304,9 +305,10 @@ internal sealed partial class LedgerCirculation
                     SamePlacement(mark.SpawnTime, mark.Position, chest)) continue;
                 if (env.ReadInventory(entity) is not { Initialized: true, IsPlayer: false, IsNpc: false }) continue;
                 var name = env.ContainerNamesAvailable ? env.ContainerName(entity) : null;
+                var anchor = BaseAnchor.From(chestBase);
                 candidates.Add((chest, chest.Position.DistanceTo(ledger.Position),
                     LedgerWire.FitName(string.IsNullOrWhiteSpace(name) ? kind : name, StockSnapshot.MaxNameBytes),
-                    baseLabel, BaseAnchor.From(chestBase)));
+                    BaseAnchor.SameBaseByAltar(chestBase, network.Home) ? "" : anchor.DisplayName, anchor));
             }
         }
 
@@ -314,12 +316,16 @@ internal sealed partial class LedgerCirculation
         var witnesses = new List<Witness>();
         var header = StockSnapshot.Notice(number, StockStatus.Nearby) with
         {
+            Bound = bound.Count,
             BaseLinks = network.LinkRows, PreparedBase = preparedBase, HomeAuth = network.HomeAuth,
             Relays = network.Reach.RelayCount, Reach = network.Reach.ChestRadius
         };
         var bytes = header.PickerBytes(byteLimit, out var packet);
+        // One slot left still means the reader may choose any reachable chest. Re-scan
+        // on every page and retain witnesses only for the choices actually sent.
+        int start = visit.NextChest < candidates.Count ? visit.NextChest : 0;
         foreach (var candidate in candidates.OrderBy(chest => chest.BaseName.Length > 0).ThenBy(chest => chest.Distance)
-                     .ThenBy(chest => chest.Info.Entity.Value).Take(limit))
+                     .ThenBy(chest => chest.Info.Entity.Value).Skip(start).Take(StockSnapshot.MaxBindings))
         {
             bytes += 8 + Encoding.UTF8.GetByteCount(candidate.Name) + Encoding.UTF8.GetByteCount(candidate.BaseName);
             if (bytes > (byteLimit & ~3)) break;
@@ -330,9 +336,11 @@ internal sealed partial class LedgerCirculation
             rows.Add(new(info.Entity, candidate.Name, distance, candidate.BaseName));
         }
         visit.LinkCandidates = [];
+        visit.NextLink = 0;
+        visit.NextChest = start + rows.Count < candidates.Count ? start + rows.Count : 0;
         visit.ScannedHome = BaseAnchor.From(network.Home);
         visit.Candidates = witnesses.ToArray();
-        return packet with { Candidates = rows.ToArray() };
+        return packet with { Candidates = rows.ToArray(), OtherPages = candidates.Count > rows.Count };
     }
 
     internal async Task<StockSnapshot> Transfer(EntityId sender, LedgerRequest request, int byteLimit)
@@ -393,16 +401,8 @@ internal sealed partial class LedgerCirculation
             }
             // The game completes the transaction on a later step. Validate this reader again
             // before returning a new inventory snapshot.
-            if (!ReferenceEquals(visit, _visits.GetValueOrDefault(sender)) || !visit.AtLedger ||
-                Inspect(_env, visit.Ledger) is not { } current || !Near(_env, sender, current.Position))
-                return Notice(StockStatus.OpenLedger);
-            if (_env.FindPlayer(sender) is not { InGame: true, PermissionsKnown: true } reader ||
-                !visit.OwnedBy(reader) || !reader.Can(PlayerPermissions.AccessInventories))
-                return Notice(StockStatus.AccessDenied);
-            var currentHome = _env.BaseOf(current.Entity);
-            if (currentHome is null || !BaseAnchor.SameBaseByAltar(currentHome, home) ||
-                _env.BaseOf(sender) is not { } currentPlayerBase || !BaseAnchor.SameBaseByAltar(currentPlayerBase, currentHome))
-                return Notice(StockStatus.OutsideBase);
+            var validation = ValidateReader(sender, visit, out var current, out var currentHome, out var reader, out bool canBind, home);
+            if (validation != StockStatus.Ready) return Notice(validation) with { Moved = Math.Max(0, result.Done) };
             if (result.Status is ItemsStatus.Unavailable or ItemsStatus.Dropped)
                 return Notice(StockStatus.Unavailable);
             if (result.Status == ItemsStatus.NoInventory) return Notice(StockStatus.OpenOrdinaryChest);
@@ -410,12 +410,12 @@ internal sealed partial class LedgerCirculation
                 return Notice(StockStatus.MoveRefused);
             var status = result.Done > 0 ? StockStatus.Moved : StockStatus.NoMove;
             var links = ReadBindings(_env, current);
-            bool canBind = reader.Can(PlayerPermissions.EditBase);
             var afterNet = CrossBaseNetwork.Resolve(_env, current, currentHome, reader, requireEdit: false, links, LedgerRules.MaxBaseLinks);
             return Snapshot(_env, request.Number, byteLimit, afterNet, links, reader, canBind, status, request.Binding,
                 ActivePreparedBaseName(sender, reader))
                 with { Moved = result.Done, Pages = canBind ? CountPages(_env, sender, current, links) : default };
         }
+        catch (OperationCanceledException) { return Notice(StockStatus.Unavailable); }
         catch (KilnUnavailableException) { return Notice(StockStatus.Unavailable); }
         catch (InvalidDataException) { return Notice(StockStatus.Unavailable); }
     }
@@ -610,8 +610,7 @@ internal sealed partial class LedgerCirculation
             else
             {
                 var access = network.ClassifyUnreachable(env, link, placed, reader, requireEdit: false);
-                var baseLabel = link.Base is { IsValid: true } saved && !saved.SharesAltarWith(network.Home)
-                    ? saved.DisplayName : "";
+                var baseLabel = link.Base?.DisplayName ?? "";
                 rows[i] = access switch
                 {
                     BindingAccess.Missing => new(link.Id, link.Name, Present: false, Paid: link.Paid, Missing: true,

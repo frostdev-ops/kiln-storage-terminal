@@ -26,6 +26,7 @@ internal sealed class CrossBaseWorld : ILedgerEnvironment
     internal readonly List<(EntityId From, EntityId To, int Count)> Moves = [];
     internal bool FailNextLedgerWrite;
     internal Action? AfterMove;
+    internal Task<MoveResult>? PendingMove;
     internal LedgerCirculation Server;
     internal LedgerOpened Visit = null!;
     private uint _seq;
@@ -114,11 +115,15 @@ internal sealed class CrossBaseWorld : ILedgerEnvironment
     public bool EntityIdentityAvailable => false;
     public bool BackpackMovesAvailable => false;
     public BackpackMoveState BackpackMovesState => default;
-    public LedgerPlayer? FindPlayer(EntityId entity) => entity == Who ? Player : null;
+    internal LedgerPlayer? Guest;
+    public LedgerPlayer? FindPlayer(EntityId entity) => entity == Who ? Player : entity == Guest?.Entity ? Guest : null;
     internal bool Admin { get; set; }
     public bool MayAuthorize(EntityId entity) => Admin && entity == Who;
-    public IReadOnlyList<LedgerPlayer> AllPlayers() => [Player];
-    public WorldPosition? WorldPositionOf(EntityId entity) => Inspect(entity == Who ? Visit.Ledger : entity)?.Position;
+    public IReadOnlyList<LedgerPlayer> AllPlayers() => Guest is { } guest ? [Player, guest] : [Player];
+    internal WorldPosition? Eye;
+    public WorldPosition? WorldPositionOf(EntityId entity) =>
+        entity == Who ? Eye ?? Inspect(Visit.Ledger)?.Position :
+        entity == Guest?.Entity ? Inspect(Root)?.Position : Inspect(entity)?.Position;
     public EntityTransform? WorldTransformOf(EntityId entity) => null;
     public EntityInfo? Inspect(EntityId entity) => Props.GetValueOrDefault(entity);
     public EntityRef EntityRefOf(EntityId entity) => default;
@@ -168,6 +173,7 @@ internal sealed class CrossBaseWorld : ILedgerEnvironment
         throw new InvalidOperationException();
     public Task<MoveResult> MoveChecked(EntityId from, InventorySlot expected, EntityId to, int count, InventorySlot? destination = null)
     {
+        if (PendingMove is not null) return PendingMove;
         int source = Array.IndexOf(Slots[from], expected);
         int dest = destination is null ? Array.FindIndex(Slots[to], s => s.Item == expected.Item || s.IsEmpty)
             : Array.IndexOf(Slots[to], destination);

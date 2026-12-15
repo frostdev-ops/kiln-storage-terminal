@@ -50,7 +50,10 @@ internal sealed partial class LedgerCirculation
             var readerStatus = ValidateReader(sender, visit, out var ledger, out var home, out var livePlayer, out bool canBind);
             if (readerStatus != StockStatus.Ready) return Notice(readerStatus);
             if (!canBind) return Notice(StockStatus.AccessDenied);
+            if (LedgerRules.MaxBaseLinks == 0 && request.Action != LedgerAction.UnlinkBase)
+                return Notice(StockStatus.CrossBaseDisabled);
 
+            if (request.Action != LedgerAction.ScanLinkTargets) visit.NextLink = 0;
             if (request.Action != LedgerAction.AuthorizeBase)
             {
                 var access = CrossBasePolicy.CheckAccess(_env, livePlayer, home);
@@ -84,7 +87,6 @@ internal sealed partial class LedgerCirculation
     private StockSnapshot PrepareCrossBaseLink(EntityId sender, uint number, Visit visit, EntityInfo ledger, LedgerBase home,
         LedgerPlayer player, int byteLimit)
     {
-        if (LedgerRules.MaxBaseLinks <= 0) return StockSnapshot.Notice(number, StockStatus.CrossBaseDisabled);
         if (!_env.BaseMembersAvailable) return StockSnapshot.Notice(number, StockStatus.BaseUnavailable);
 
         var identity = PlayerIdentity.Of(player);
@@ -103,7 +105,6 @@ internal sealed partial class LedgerCirculation
     private StockSnapshot ScanLinkTargets(EntityId sender, uint number, Visit visit, EntityInfo ledger, LedgerBase home,
         LedgerPlayer player, int byteLimit)
     {
-        if (LedgerRules.MaxBaseLinks <= 0) return StockSnapshot.Notice(number, StockStatus.CrossBaseDisabled);
         if (!_env.BaseMembersAvailable || !_env.SpawnEntitiesAvailable)
             return StockSnapshot.Notice(number, StockStatus.BaseUnavailable);
 
@@ -190,23 +191,27 @@ internal sealed partial class LedgerCirculation
         // before filling it with additional relays from any one base. Prepared targets retain priority.
         var ordered = candidates.GroupBy(c => (c.Base.LastBaseId, c.Kind))
             .SelectMany(group => group.Select((candidate, index) => (candidate, index)))
-            .OrderBy(t => t.index).Take(StockSnapshot.MaxLinkTargets).Select(t => t.candidate).ToArray();
+            .OrderBy(t => t.index).Select(t => t.candidate).ToArray();
         var duplicates = ordered.GroupBy(c => (c.DisplayName, c.Kind))
             .Where(g => g.Count() > 1).Select(g => g.Key).ToHashSet();
-        packet = packet.FitPicker(byteLimit, ordered
+        int start = visit.NextLink < ordered.Length ? visit.NextLink : 0;
+        var page = ordered.Skip(start).Take(StockSnapshot.MaxLinkTargets);
+        packet = packet.FitPicker(byteLimit, page
             .Select(c => new LinkTargetRow(c.TargetId, c.Kind,
                 c.Anchor is { } witness && duplicates.Contains((c.DisplayName, c.Kind))
                     ? BaseAnchor.AtPosition(c.DisplayName, witness.Position) : c.DisplayName, c.Prepared)));
-        visit.LinkCandidates = ordered.Take(packet.LinkTargets.Length).ToArray();
+        int end = start + packet.LinkTargets.Length;
+        visit.LinkCandidates = ordered[start..end];
+        visit.NextLink = end < ordered.Length ? end : 0;
+        visit.NextChest = 0;
         visit.ScannedHome = BaseAnchor.From(home);
         visit.Candidates = [];
-        return packet;
+        return packet with { OtherPages = ordered.Length > packet.LinkTargets.Length };
     }
 
     private StockSnapshot CompleteLinkBase(EntityId sender, LedgerRequest request, Visit visit, EntityInfo ledger,
         LedgerBase home, LedgerPlayer player, int byteLimit)
     {
-        if (LedgerRules.MaxBaseLinks <= 0) return StockSnapshot.Notice(request.Number, StockStatus.CrossBaseDisabled);
         if (!_env.BaseMembersAvailable) return StockSnapshot.Notice(request.Number, StockStatus.BaseUnavailable);
 
         var candidate = Array.Find(visit.LinkCandidates, c => c.TargetId == request.Binding);

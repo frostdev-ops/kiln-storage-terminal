@@ -453,7 +453,10 @@ internal sealed partial class TerminalPanel
         _stockShown = (-1, -1);
         if (_oversized)
         {
-            k.EmptyState(area, "There are too many item types to show in one reading.", "Unbind a chest to narrow the list.");
+            if (BindingsOmitted)
+                k.EmptyState(area, "The binding list exceeds the host’s message limit.",
+                    "Remove an unused cross-base link or ask the host to raise the message limit, then refresh.");
+            else k.EmptyState(area, "There are too many item types to show in one reading.", "Unbind a chest to narrow the list.");
             return;
         }
         if (_filtered.Length == 0)

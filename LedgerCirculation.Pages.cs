@@ -114,6 +114,7 @@ internal sealed partial class LedgerCirculation
                 if (ReferenceEquals(_moving.GetValueOrDefault(mover), visit)) _moving.Remove(mover);
             }
         }
+        catch (OperationCanceledException) { return Notice(StockStatus.Unavailable); }
         catch (KilnUnavailableException) { return Notice(StockStatus.Unavailable); }
         catch (InvalidDataException) { return Notice(StockStatus.Unavailable); }
     }
@@ -131,9 +132,10 @@ internal sealed partial class LedgerCirculation
         var chosen = visit.Candidates.Where(chest =>
             request.Action == LedgerAction.BindAllNearby || chest.Entity == request.Chest).ToArray();
         visit.Candidates = [];
+        visit.NextChest = 0;
         if (_env.BaseOf(visit.Ledger.Entity) is not { } home || visit.ScannedHome?.SharesAltarWith(home) != true)
             return StockSnapshot.Notice(request.Number, StockStatus.OpenOrdinaryChest);
-        return await BindChests(_env, payer, visit.Ledger, chosen, request.Number);
+        return await BindChests(_env, payer, visit.Ledger, chosen, request.Number, visit.ScannedHome);
     }
 
     // Binds the candidates in the order shown, one page each, as far as pages allow. Pages already in the ledger
@@ -141,7 +143,7 @@ internal sealed partial class LedgerCirculation
     // taking pages and after the await before writing bindings; unused pages taken for a failed cross-base bind are
     // returned when room allows, else kept safely as spare pages in the ledger.
     private static async Task<StockSnapshot> BindChests(ILedgerEnvironment env, PagePayer payer, Witness ledgerWitness,
-        Witness[] candidates, uint number)
+        Witness[] candidates, uint number, BaseAnchor? scannedHome = null)
     {
         StockSnapshot Notice(StockStatus status) => StockSnapshot.Notice(number, status);
         if (Inspect(env, ledgerWitness) is not { } ledger || env.BaseOf(ledger.Entity) is not { } home)
@@ -160,8 +162,11 @@ internal sealed partial class LedgerCirculation
             reach = LedgerReach.Read(env, ledger.Position, home);
         }
 
-        bool AllowedBase(LedgerBase? targetBase) => targetBase is not null &&
-            (network is not null ? network.IsBaseAllowed(targetBase.Id) : BaseAnchor.SameBaseByAltar(targetBase, home));
+        // Both placements can still share their old altars after a merge or split.
+        // Require a new choice before changing a remote binding into a local one or vice versa.
+        bool SameSide(Witness chest, LedgerBase currentHome, LedgerBase target) =>
+            scannedHome is null || chest.ScannedBase is { } scanned &&
+            scanned.SharesAltarWith(scannedHome) == BaseAnchor.SameBaseByAltar(currentHome, target);
 
         var eligible = new List<Witness>();
         var seen = new HashSet<EntityId>();
@@ -169,7 +174,8 @@ internal sealed partial class LedgerCirculation
         foreach (var candidate in candidates)
         {
             if (!seen.Add(candidate.Entity) || Inspect(env, candidate) is not { } target || !reach.Covers(target.Position) ||
-                !AllowedBase(env.BaseOf(target.Entity))) continue;
+                env.BaseOf(target.Entity) is not { } targetBase || !SameSide(candidate, home, targetBase) ||
+                !(network?.IsBaseAllowed(targetBase.Id) ?? BaseAnchor.SameBaseByAltar(targetBase, home))) continue;
             var check = CanBind(env, bindings, target, out _);
             if (check == StockStatus.Full) full = true;
             if (check == StockStatus.Ready) eligible.Add(candidate);
@@ -195,7 +201,7 @@ internal sealed partial class LedgerCirculation
                     return Notice(StockStatus.OpenLedger);
                 var liveNet = CrossBaseNetwork.Resolve(env, ledger, currentHome, live, true, ReadBindings(env, ledger), LedgerRules.MaxBaseLinks);
                 if (eligible.Count(c => Inspect(env, c) is { } target && env.BaseOf(target.Entity) is { } b &&
-                        liveNet.Reaches(b, target.Position, null)) <= moved + plan.FromSpare) break;
+                        SameSide(c, currentHome, b) && liveNet.Reaches(b, target.Position, null)) <= moved + plan.FromSpare) break;
             }
             // Read the stack again right before each move: it may have changed during the previous one.
             if (payer.Backpack(env)?.FirstOrDefault(slot => LedgerPages.IsPage(slot, payer.Page.Id)) is not { } source ||
@@ -252,26 +258,33 @@ internal sealed partial class LedgerCirculation
             afterReach = LedgerReach.Read(env, after.Position, afterHome);
         }
 
-        foreach (var candidate in eligible)
+        try
         {
-            if (available <= 0) break;
-            if (Inspect(env, candidate) is not { } target || !afterReach.Covers(target.Position) ||
-                env.BaseOf(target.Entity) is not { } targetBase) continue;
-            bool ok = afterNet is not null
-                ? afterNet.IsBaseAllowed(targetBase.Id)
-                : BaseAnchor.SameBaseByAltar(targetBase, afterHome);
-            if (!ok) continue;
-            var remoteAnchor = BaseAnchor.SameBaseByAltar(targetBase, afterHome) ? null : BaseAnchor.From(targetBase);
-            if (Bind(env, after, target, paid: true, remoteAnchor) != StockStatus.Bound) continue;
-            bound++;
-            available--;
+            foreach (var candidate in eligible)
+            {
+                if (available <= 0) break;
+                if (Inspect(env, candidate) is not { } target || !afterReach.Covers(target.Position) ||
+                    env.BaseOf(target.Entity) is not { } targetBase || !SameSide(candidate, afterHome, targetBase)) continue;
+                bool ok = afterNet is not null
+                    ? afterNet.IsBaseAllowed(targetBase.Id)
+                    : BaseAnchor.SameBaseByAltar(targetBase, afterHome);
+                if (!ok) continue;
+                var remoteAnchor = BaseAnchor.SameBaseByAltar(targetBase, afterHome) ? null : BaseAnchor.From(targetBase);
+                if (Bind(env, after, target, paid: true, remoteAnchor) != StockStatus.Bound) continue;
+                bound++;
+                available--;
+            }
+        }
+        finally
+        {
+            // A write can also fail after some bindings have committed. Refund only new,
+            // unspent pages, checking the ledger's actual spare count and the original visit.
+            int unusedTaken = Math.Max(0, moved - Math.Max(0, bound - plan.FromSpare));
+            if (unusedTaken > 0 && afterPlayer is not null)
+                await TryRefundUnusedPages(env, payer, after, unusedTaken);
         }
 
-        int unusedTaken = Math.Max(0, moved - Math.Max(0, bound - plan.FromSpare));
-        if (unusedTaken > 0 && afterPlayer is not null)
-            await TryRefundUnusedPages(env, payer, after, unusedTaken);
-
-        int skipped = eligible.Count - bound;
+        int skipped = candidates.Length - bound;
         if (bound == 0) return Notice(LedgerPages.NothingBound(plan, moved, refused)) with { Skipped = skipped };
         return Notice(StockStatus.Ready) with { Bound = bound, Skipped = skipped };
     }
@@ -392,8 +405,10 @@ internal sealed partial class LedgerCirculation
                 : null;
             var source = stored ?? spare;
             if (source is null) break;
-            int count = stored is not null ? 0 : Math.Min(source.Count, custody.Spare);
-            var result = await env.Move(ledger.Entity, source.Slot, payer.Entity, count);
+            int count = stored is not null ? source.Count : Math.Min(source.Count, custody.Spare);
+            var result = env.CheckedMovesAvailable
+                ? await env.MoveChecked(ledger.Entity, source, payer.Entity, count)
+                : await env.Move(ledger.Entity, source.Slot, payer.Entity, count);
             moved += Math.Max(0, result.Done);
             if (!result.Succeeded || result.Done == 0)
             {

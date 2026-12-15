@@ -63,7 +63,7 @@ internal sealed partial class TerminalPanel
     {
         var line = chest.Access switch
         {
-            BindingAccess.Missing => "Picked up or destroyed",
+            BindingAccess.Missing => chest.CrossBase ? "Not loaded or removed" : "Picked up or destroyed",
             BindingAccess.NoAccess => "Base access required",
             BindingAccess.BaseMissing => "Flame Altar base missing",
             _ => chest.Paid ? "One Ledger Page" : "Bound before Ledger Pages"
@@ -179,7 +179,9 @@ internal sealed partial class TerminalPanel
     }
 
     /// <summary>A bound chest's state in words and its tone: the words always come with the colour.</summary>
-    internal static (string Words, UiTone Tone) ChestState(BindingRow chest) => chest.Access switch
+    internal static (string Words, UiTone Tone) ChestState(BindingRow chest) => ChestStateFor(chest.Access);
+
+    private static (string Words, UiTone Tone) ChestStateFor(BindingAccess state) => state switch
     {
         BindingAccess.InReach => ("In reach", UiTone.Ok),
         BindingAccess.OutOfReach => ("Out of reach", UiTone.Warn),
@@ -207,7 +209,8 @@ internal sealed partial class TerminalPanel
             return;
         }
         int present = _bindings.Count(row => row.Present), missing = _bindings.Count(row => row.Missing);
-        if (missing > 0) k.BookHead(book, "Bound chests", $"{missing:N0} missing", UiTone.Bad);
+        if (BindingsOmitted) k.BookHead(book, "Bound chests", "Reading too large", UiTone.Warn);
+        else if (missing > 0) k.BookHead(book, "Bound chests", $"{missing:N0} missing", UiTone.Bad);
         else k.BookHead(book, "Bound chests", _bindings.Length == 0 ? "None yet" : $"{present:N0} of {_bindings.Length:N0} in reach");
         ChestSearch(ui, k, search);
         var rows = ChestRows(_bindings, _chestFilter);
@@ -239,22 +242,22 @@ internal sealed partial class TerminalPanel
         var chosen = sel == 1 ? RangeRow : sel == 2 ? CrossBaseRow : sel < OwnRows || sel - OwnRows >= rows.Length ? Guid.Empty : rows[sel - OwnRows].Id;
         if (chosen != _chosenChest) Choose(chosen);
 
-        var mid = k.BookFoot(foot, $"{Plural(_bindings.Length, "binding", "bindings")} of {_limit:N0}");
+        var mid = k.BookFoot(foot, BindingsOmitted ? "Bindings hidden" : $"{Plural(_bindings.Length, "binding", "bindings")} of {_limit:N0}");
         RefreshButton(k, foot, mid);
         AutoReadChest();
     }
 
-    private bool FindChestsReady => _canBind && _pending is null && !_stale && _bindings.Length < _limit;
+    private bool FindChestsReady => _canBind && _pending is null && !_stale && !BindingsOmitted && _bindings.Length < _limit;
 
     private UiRowContent RangeRowContent() => new()
     {
-        Title = "Ledger range", Subtitle = $"{_reach} m chest reach · {Plural(_relays, "relay", "relays")} · guides {RangeGuides().Words.ToLower(CultureInfo.CurrentCulture)}",
+        Title = "Ledger range", Subtitle = $"{_reach} m chest reach · {Plural(_relays, "relay hop", "relay hops")} · guides {RangeGuides().Words.ToLower(CultureInfo.CurrentCulture)}",
         Icon = UiGameLook.ArtAt(LedgerLook.ReachIcon)?.Image, Chevron = true
     };
 
     private UiRowContent LedgerRow()
     {
-        var line = $"{_bindings.Count(row => row.Present):N0} of {Plural(_bindings.Length, "chest", "chests")} in reach";
+        var line = BindingsOmitted ? "Reading too large" : $"{_bindings.Count(row => row.Present):N0} of {Plural(_bindings.Length, "chest", "chests")} in reach";
         if (_canBind) line += " · " + Plural(BindablePages, "Ledger Page", "Ledger Pages");
         return new UiRowContent
         {
@@ -275,7 +278,7 @@ internal sealed partial class TerminalPanel
     private void ChestSearch(UiDraw ui, UiKit k, UiRect s)
     {
         ui.PlaceNextWidget(s.X, s.Y, s.X + s.Width, s.Y + s.Height);
-        var placeholder = _showLinkTargets ? "Search bases by name" : _showNearby ? "Search chests by name or base" : "Search chests by name, nickname or base";
+        var placeholder = _showNearby ? "Search chests by name or base" : "Search chests by name, nickname or base";
         if (ui.SearchField("##ledger.chests.search", ref _chestFilter, placeholder,
                 new UiWidgetOptions { NoFindKeys = true }))
             _chestRows.ScrollToTop();
@@ -283,7 +286,7 @@ internal sealed partial class TerminalPanel
 
     private void DrawNearbyBook(UiDraw ui, UiKit k, UiRect book, UiRect search, UiRect list, UiRect foot)
     {
-        k.BookHead(book, "Chests in reach", _nearby.Length == 0 ? "None found" : $"{_nearby.Length:N0} found");
+        k.BookHead(book, "Chests in reach", _nearby.Length == 0 ? "None found" : _otherPages ? $"{_nearby.Length:N0} on this page" : $"{_nearby.Length:N0} found");
         ChestSearch(ui, k, search);
         var rows = NearbyRows(_nearby, _chestFilter);
         int picked = _chosenNearby.IsNone ? 0 : Array.FindIndex(rows, row => row.Entity == _chosenNearby) + 1;
@@ -311,7 +314,8 @@ internal sealed partial class TerminalPanel
                     var row = i == 0
                         ? new UiRowContent
                         {
-                            Title = "All chests in reach", Subtitle = BindAllLine(), Icon = LedgerIcon(), Chevron = true
+                            Title = _otherPages ? "All chests on this page" : "All chests in reach",
+                            Subtitle = BindAllLine(), Icon = LedgerIcon(), Chevron = true
                         }
                         : new UiRowContent
                         {
@@ -333,13 +337,15 @@ internal sealed partial class TerminalPanel
 
         var mid = k.BookFoot(foot, Plural(BindablePages, "Ledger Page to bind with", "Ledger Pages to bind with"));
         if (LedgerLook.FootButton(k, foot.X + foot.Width, mid, "Back##ledger.nearby.back", _pending is null, out var left)) CloseNearby();
-        if (LedgerLook.FootButton(k, left - k.U(12), mid, "Scan again##ledger.rescan", _pending is null && _canBind, out _))
+        if (LedgerLook.FootButton(k, left - k.U(12), mid, _otherPages ? "Next page##ledger.rescan" : "Scan again##ledger.rescan", _pending is null && _canBind, out _))
             Send(LedgerAction.ScanNearby);
     }
 
+    private int BindableChests => Math.Min(_bindingRoom, Math.Min(BindablePages, _nearby.Length));
+
     private string BindAllLine()
     {
-        int able = Math.Min(BindablePages, _nearby.Length);
+        int able = BindableChests;
         return able >= _nearby.Length ? $"Bind all {_nearby.Length:N0}, one Ledger Page each"
             : able == 0 ? "No Ledger Pages to bind with" : $"Bind {able:N0} of {_nearby.Length:N0} with your Ledger Pages";
     }
@@ -366,6 +372,12 @@ internal sealed partial class TerminalPanel
     // The ledger's network: its chests, Ledger Pages and Unbind all (its reach has the next row).
     private void NetworkInspector(UiDraw ui, UiKit k, UiRect info)
     {
+        if (BindingsOmitted)
+        {
+            k.EmptyState(info, "The binding list exceeds the host’s message limit.",
+                "Remove an unused cross-base link or ask the host to raise the message limit, then refresh.");
+            return;
+        }
         float x0 = info.X + k.U(35), x1 = info.X + info.Width - k.U(35);
         int present = _bindings.Count(row => row.Present), missing = _bindings.Count(row => row.Missing);
         var heading = _bindings.Length == 0 ? "No chests bound" : $"{present:N0} of {Plural(_bindings.Length, "chest", "chests")} in reach";
@@ -383,7 +395,13 @@ internal sealed partial class TerminalPanel
         y = k.Pair(bx0, bx1, y, "Bound", $"{_bindings.Length:N0} of {_limit:N0}");
         y = k.Pair(bx0, bx1, y, "In reach", present.ToString("N0", CultureInfo.CurrentCulture), present > 0 ? UiToken.Ok : UiToken.Ink);
         if (missing > 0) y = k.Pair(bx0, bx1, y, "Missing", missing.ToString("N0", CultureInfo.CurrentCulture), UiToken.Bad);
-        if (_bindings.Length > present + missing) y = k.Pair(bx0, bx1, y, "Out of reach", (_bindings.Length - present - missing).ToString("N0", CultureInfo.CurrentCulture), UiToken.Warn);
+        ReadOnlySpan<BindingAccess> unavailable = [BindingAccess.NoAccess, BindingAccess.BaseMissing, BindingAccess.OutOfReach];
+        foreach (var state in unavailable)
+        {
+            int count = _bindings.Count(row => row.Access == state);
+            if (count > 0) y = k.Pair(bx0, bx1, y, ChestStateFor(state).Words,
+                count.ToString("N0", CultureInfo.CurrentCulture), state == BindingAccess.BaseMissing ? UiToken.Bad : UiToken.Warn);
+        }
 
         if (_canBind)
         {
@@ -474,6 +492,7 @@ internal sealed partial class TerminalPanel
         var (bx0, bx1, y) = LedgerLook.BeginBody(k, "##ledger.chest", x0, x1, top, bottom - bh - k.U(16));
         y += k.Paragraph(bx0, y, bx1 - bx0, chest.Access switch
             {
+                BindingAccess.Missing when chest.CrossBase => "The outpost chest may be unloaded. Visit the base and refresh before unbinding it.",
                 BindingAccess.Missing => "It was picked up or destroyed. Unbind it to get its Ledger Page back.",
                 BindingAccess.NoAccess => "You do not have access to this chest’s base right now. Its items are hidden from your reading.",
                 BindingAccess.BaseMissing => "This chest’s Flame Altar base is missing. Restore the base or unbind the chest to get its Ledger Page back.",
@@ -556,7 +575,7 @@ internal sealed partial class TerminalPanel
         if (!chest.Present)
             return Note(k.Divider(x0, x1, y, "Contents"), chest.Access switch
             {
-                BindingAccess.Missing => "The chest is gone, so the ledger can’t read it.",
+                BindingAccess.Missing => "The ledger can’t find this chest right now.",
                 BindingAccess.NoAccess => "Base access required: the ledger hides this chest’s contents.",
                 BindingAccess.BaseMissing => "The chest’s Flame Altar base is missing.",
                 _ => "Out of reach: the ledger can’t read this chest."
@@ -685,9 +704,9 @@ internal sealed partial class TerminalPanel
             _nearby.Length == 0 ? "None unbound" : Plural(_nearby.Length, "unbound chest", "unbound chests"));
         var (ox0, ox1, oy) = LedgerLook.BeginBody(k, "##ledger.nearby.info", x0, x1, head, bottom - bh - k.U(16));
         oy += k.Paragraph(ox0, oy, ox1 - ox0, pageLine, GameTextStyle.UiBody, 24, pages > 0 ? UiToken.Sub : UiToken.Warn, lineGap: 1.36f);
-        int able = Math.Min(pages, _nearby.Length);
+        int able = BindableChests;
         if (_nearby.Length > 1 && able < _nearby.Length)
-            oy += k.U(12) + k.Paragraph(ox0, oy + k.U(12), ox1 - ox0, "Chests are bound in the order listed while your Ledger Pages last.",
+            oy += k.U(12) + k.Paragraph(ox0, oy + k.U(12), ox1 - ox0, "Chests are bound in order until you run out of binding slots or Ledger Pages.",
                 GameTextStyle.UiSecondary, 18, UiToken.Muted);
         LedgerLook.EndBody(k, ox0, ox1, oy + k.U(6));
         if (_nearby.Length > 1)
@@ -697,7 +716,7 @@ internal sealed partial class TerminalPanel
             ui.PlaceNextWidget(a0, bottom - bh, a1, bottom);
             if (ui.ActionButton(label + "###ledger.bindall", UiButtonKind.Primary, new UiWidgetOptions { Disabled = !(idle && _canBind && able > 0) }))
                 Send(LedgerAction.BindAllNearby);
-            _ = ui.InfoTip("Bind every chest found in reach (a search leaves none out), one Ledger Page each.");
+            _ = ui.InfoTip("Bind chests on this page in order, including any hidden by search. Each costs one Ledger Page.");
             ui.PlaceNextWidget(b0, bottom - bh, b1, bottom);
         }
         else

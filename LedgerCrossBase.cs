@@ -22,7 +22,8 @@ internal enum BaseLinkState : byte
     BaseMissing = 2,
     AnchorMissing = 3,
     Disabled = 4,
-    SameBase = 5
+    SameBase = 5,
+    OutOfReach = 6
 }
 
 /// <summary>How the opened ledger's own Flame Altar base is authorized for cross-base links.</summary>
@@ -191,9 +192,11 @@ internal static class CrossBasePolicy
             return new(BaseClaimStore.CurrentVersion, []);
         if (store.Version != BaseClaimStore.CurrentVersion || store.Claims is null || store.Claims.Count > BaseClaimStore.MaxClaims)
             throw new InvalidDataException("Invalid Flamebound Ledger base authorization store.");
+        var ids = new HashSet<Guid>();
         foreach (var claim in store.Claims)
         {
-            if (claim is null || claim.Id == Guid.Empty || claim.AltarIds is not { Length: > 0 } ||
+            if (claim is null || claim.Id == Guid.Empty || !ids.Add(claim.Id) ||
+                claim.AltarIds is not { Length: > 0 and <= 16 } ||
                 claim.AltarIds.Any(id => id == Guid.Empty) || !claim.Owner.IsKnown ||
                 claim.Trusted is null || claim.Trusted.Count > BaseClaimStore.MaxTrustedPerBase ||
                 claim.Trusted.Any(t => !t.IsKnown))
@@ -308,23 +311,22 @@ internal static class CrossBasePolicy
             return (false, "You need base-edit permission to release a base authorization.");
         if (!env.BaseMembersAvailable || !env.WorldDataReady || !env.SavesAvailable)
             return (false, "Base ownership services are unavailable right now.");
-        if (live.Altars.Any(a => !a.Id.IsNone && env.BaseMembersGet(a.Id) is not null))
-            return (false, "This base is managed by Kiln base members, not a Flamebound Ledger claim.");
-
         var identity = PlayerIdentity.Of(player);
         if (!identity.IsKnown) return (false, "Your player identity could not be verified.");
         var current = ReadClaims(env);
         if (current is null) return (false, "World data is not ready yet.");
         var matching = current.Claims.Where(c => c.SharesAltarWith(live)).ToList();
         if (matching.Count == 0) return (false, "This base has no Flamebound Ledger authorization to release.");
-        if (!matching.All(c => c.Owner.Matches(identity)))
+        if (!matching.Any(c => c.Owner.Matches(identity)))
             return (false, "Only the player who authorized this base may release it.");
 
         var liveIds = live.Altars.Where(a => !a.Id.IsNone).Select(a => a.Id.Value).ToHashSet();
         var next = current.Copy();
         for (int i = next.Claims.Count - 1; i >= 0; i--)
         {
-            if (!next.Claims[i].AltarIds.Any(id => liveIds.Contains(id))) continue;
+            // Merges can put several owners and Kiln memberships in one group. A release
+            // affects only this owner's Ledger records on the altars still in this group.
+            if (!next.Claims[i].Owner.Matches(identity) || !next.Claims[i].AltarIds.Any(liveIds.Contains)) continue;
             var remaining = next.Claims[i].AltarIds.Where(id => !liveIds.Contains(id)).ToArray();
             if (remaining.Length == 0) next.Claims.RemoveAt(i);
             else next.Claims[i] = next.Claims[i] with { AltarIds = remaining };
@@ -344,7 +346,7 @@ internal static class CrossBasePolicy
             return (false, "You need base-edit permission to change base trust.");
         if (!env.BaseMembersAvailable || !env.WorldDataReady || !env.SavesAvailable)
             return (false, "Base ownership services are unavailable right now.");
-        if (live.Altars.Any(a => !a.Id.IsNone && env.BaseMembersGet(a.Id) is not null))
+        if (allow && live.Altars.Any(a => !a.Id.IsNone && env.BaseMembersGet(a.Id) is not null))
             return (false, "This base is managed by Kiln base members; manage its members there.");
 
         var ownerId = PlayerIdentity.Of(owner);
@@ -359,7 +361,8 @@ internal static class CrossBasePolicy
         var matching = current.Claims.Where(c => c.SharesAltarWith(live)).ToList();
         if (matching.Count == 0)
             return (false, "Authorize this base first before trusting another player.");
-        if (!matching.All(c => c.Owner.Matches(ownerId)))
+        if (!allow) matching.RemoveAll(c => !c.Owner.Matches(ownerId));
+        if (matching.Count == 0 || !matching.All(c => c.Owner.Matches(ownerId)))
             return (false, "Only the player who authorized this base may change its trusted players.");
 
         var liveIds = live.Altars.Select(a => a.Id.Value).ToHashSet();
@@ -439,20 +442,21 @@ internal sealed class CrossBaseNetwork
     internal required LiveBaseIndex Index { get; init; }
     internal required HashSet<BaseId> AllowedBases { get; init; }
     internal required LedgerReach Reach { get; init; }
+    internal HashSet<WorldPosition> LinkedRelays { get; init; } = [];
     internal required BaseLinkRow[] LinkRows { get; init; }
     internal required BaseAuthState HomeAuth { get; init; }
     internal required BaseClaimStore? Claims { get; init; }
 
-    internal bool CanUseLinks => HomeAuth is BaseAuthState.KilnManaged or BaseAuthState.ClaimedByYou;
+    internal bool CanUseLinks { get; init; }
 
     internal bool Reaches(LedgerBase live, WorldPosition at, BaseAnchor? saved) =>
-        IsBaseAllowed(live.Id) && (saved is null || saved.SharesAltarWith(live)) && Reach.Covers(at);
+        IsBaseAllowed(live.Id) && (saved is null || CanUseLinks && saved.SharesAltarWith(live)) && Reach.Covers(at);
 
     internal bool IsBaseAllowed(BaseId id) => !id.IsNone && AllowedBases.Contains(id);
 
     internal string BaseLabelFor(LedgerBase? live, BaseAnchor? saved)
     {
-        if (live is not null && BaseAnchor.SameBaseByAltar(live, Home)) return "";
+        if (live is not null && BaseAnchor.SameBaseByAltar(live, Home)) return saved?.DisplayName ?? "";
         if (live is not null) return BaseAnchor.From(live).DisplayName;
         if (saved is { IsValid: true }) return saved.DisplayName;
         return "";
@@ -468,9 +472,9 @@ internal sealed class CrossBaseNetwork
         bool requireEdit)
     {
         // First check saved cross-base anchor BEFORE touching live entity state (prevents existence probing on unauthorized bases).
-        if (binding.Base is { IsValid: true } saved && !saved.SharesAltarWith(Home))
+        if (binding.Base is { IsValid: true } saved)
         {
-            if (!CanUseLinks || LedgerRules.MaxBaseLinks <= 0) return BindingAccess.NoAccess;
+            if (!CanUseLinks) return BindingAccess.NoAccess;
             var liveMatches = Index.ResolveAnchor(saved);
             if (liveMatches.Count == 0) return BindingAccess.BaseMissing;
             if (placed.TryGetValue(binding.Id, out var present))
@@ -492,7 +496,7 @@ internal sealed class CrossBaseNetwork
         var currentBase = env.BaseOf(found.Entity);
         if (currentBase is null) return BindingAccess.BaseMissing;
         if (BaseAnchor.SameBaseByAltar(currentBase, Home)) return BindingAccess.OutOfReach;
-        if (!CanUseLinks || LedgerRules.MaxBaseLinks <= 0) return BindingAccess.NoAccess;
+        if (!CanUseLinks) return BindingAccess.NoAccess;
         return CrossBasePolicy.IsAllowed(CrossBasePolicy.EvaluateBaseAccess(env, reader, currentBase, requireEdit, Claims))
             ? BindingAccess.OutOfReach
             : BindingAccess.NoAccess;
@@ -506,7 +510,8 @@ internal sealed class CrossBaseNetwork
         bool requireEdit,
         LedgerCirculation.LedgerBindings? rootBindings,
         int maxBaseLinks,
-        int? chestRadius = null)
+        int? chestRadius = null,
+        Func<LedgerBase, IEnumerable<WorldPosition>>? relaysForPulse = null)
     {
         BaseClaimStore? claims = null;
         try { claims = CrossBasePolicy.ReadClaims(env); }
@@ -516,6 +521,7 @@ internal sealed class CrossBaseNetwork
         var homeAuth = CrossBasePolicy.DescribeHomeAuth(env, reader, homeBase, claims);
         var allowedBases = new HashSet<BaseId> { homeBase.Id };
         var remoteRoots = new List<WorldPosition>();
+        var linkedRelays = new HashSet<WorldPosition>();
         var visitedLedgers = new HashSet<EntityId> { rootLedger.Entity };
         var directRows = new List<BaseLinkRow>();
         var authCache = new Dictionary<BaseId, BaseAccessKind>();
@@ -570,7 +576,7 @@ internal sealed class CrossBaseNetwork
 
                 if (link.Kind == CrossBaseLinkKind.AdjacentBase)
                 {
-                    bool anySame = false, anyAllowed = false;
+                    bool anySame = false, anyAllowed = false, tooFar = false;
                     foreach (var targetBase in liveMatches)
                     {
                         if (BaseAnchor.SameBaseByAltar(targetBase, homeBase))
@@ -578,15 +584,18 @@ internal sealed class CrossBaseNetwork
                             anySame = true;
                             continue;
                         }
-                        if (CrossBasePolicy.CanBridge(source, targetBase) && CrossBasePolicy.IsAllowed(AccessOf(targetBase)))
+                        if (!CrossBasePolicy.IsAllowed(AccessOf(targetBase))) continue;
+                        if (CrossBasePolicy.CanBridge(source, targetBase))
                         {
                             allowedBases.Add(targetBase.Id);
                             anyAllowed = true;
                         }
+                        else tooFar = true;
                     }
                     if (isRoot)
                     {
-                        var state = anyAllowed ? BaseLinkState.Active : anySame ? BaseLinkState.SameBase : BaseLinkState.NoAccess;
+                        var state = anyAllowed ? BaseLinkState.Active : anySame ? BaseLinkState.SameBase :
+                            tooFar ? BaseLinkState.OutOfReach : BaseLinkState.NoAccess;
                         directRows.Add(new(link.Id, link.Kind, label, state));
                     }
                     continue;
@@ -630,6 +639,7 @@ internal sealed class CrossBaseNetwork
 
                 allowedBases.Add(entityBase.Id);
                 remoteRoots.Add(targetEntity.Position);
+                if (link.Kind == CrossBaseLinkKind.Relay) linkedRelays.Add(targetEntity.Position);
                 if (isRoot) directRows.Add(new(link.Id, link.Kind, BaseAnchor.From(entityBase, link.Base.Name).DisplayName, BaseLinkState.Active));
 
                 // Transitive expansion for Ledger links with strict cycle detection.
@@ -649,17 +659,32 @@ internal sealed class CrossBaseNetwork
         var relayPositions = new List<WorldPosition>();
         if (env.SpawnAvailable && env.SpawnEntitiesAvailable && env.BasesAvailable)
         {
-            var seenRelays = new HashSet<EntityId>();
             foreach (var baseId in allowedBases)
             {
                 if (index.Get(baseId) is not { } b) continue;
+                if (relaysForPulse is not null)
+                {
+                    relayPositions.AddRange(relaysForPulse(b));
+                    continue;
+                }
                 var anchorPos = baseId == homeBase.Id ? rootLedger.Position : new WorldPosition((b.Min.X + b.Max.X) / 2, (b.Min.Y + b.Max.Y) / 2, (b.Min.Z + b.Max.Z) / 2);
                 foreach (var (info, _) in LedgerReach.FindRelays(env, b, anchorPos))
-                    if (seenRelays.Add(info.Entity))
-                        relayPositions.Add(info.Position);
+                    relayPositions.Add(info.Position);
             }
         }
 
+        // Keep the same distinction as in the picker when removing one of several chains.
+        if (directRows.Count > 1 && rootBindings?.Links is { } savedLinks)
+        {
+            var duplicates = directRows.GroupBy(row => (row.Name, row.Kind))
+                .Where(group => group.Count() > 1).Select(group => group.Key).ToHashSet();
+            for (int i = 0; i < directRows.Count; i++)
+            {
+                var row = directRows[i];
+                if (duplicates.Contains((row.Name, row.Kind)) && savedLinks[i].TargetPosition is { } at)
+                    directRows[i] = row with { Name = BaseAnchor.AtPosition(row.Name, at) };
+            }
+        }
         var reach = new LedgerReach(rootLedger.Position, relayPositions, chestRadius, remoteRoots);
         return new()
         {
@@ -667,6 +692,9 @@ internal sealed class CrossBaseNetwork
             Index = index,
             AllowedBases = allowedBases,
             Reach = reach,
+            LinkedRelays = linkedRelays,
+            CanUseLinks = maxBaseLinks > 0 && (homeAuth is BaseAuthState.KilnManaged or BaseAuthState.ClaimedByYou) &&
+                (!requireEdit || reader.Can(PlayerPermissions.EditBase)),
             LinkRows = directRows.ToArray(),
             HomeAuth = homeAuth,
             Claims = claims

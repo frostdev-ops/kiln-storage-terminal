@@ -99,17 +99,17 @@ internal sealed partial class TerminalPanel
     {
         float x0 = info.X + k.U(35), x1 = info.X + info.Width - k.U(35);
         var top = k.InspectorTop(info, LedgerLook.ReachIcon, "Ledger range",
-            $"{_reach} m around the ledger and {Plural(_relays, "relay", "relays")}");
+            $"{_reach} m chest reach · {Plural(_relays, "relay hop", "relay hops")}");
         var bottom = k.InspectorFootBottom(info);
         var bh = k.U(k.Tokens.Metric(UiMetric.ButtonHeight));
         var (bx0, bx1, y) = LedgerLook.BeginBody(k, "##ledger.range", x0, x1, top, bottom - bh - k.U(16));
         y += k.Paragraph(bx0, y, bx1 - bx0,
-            $"Show range draws the {_reach} m chest reach in amber and the {LedgerReach.RelayRadius} m relay links in blue, in the world, for 45 seconds. Floors, slopes and the altar’s bounds shape the reach.",
+            $"Show range draws the {_reach} m chest reach in amber and the {LedgerReach.RelayRadius} m relay hops in blue for 45 seconds. The survey shows up to 65 centers within 768 m. Distant links can still work outside this view.",
             GameTextStyle.UiBody, 24, UiToken.Sub, lineGap: 1.36f) + k.U(UiKit.SectionGapUnits);
         y = k.Divider(bx0, bx1, y, "Reach");
         y = k.Pair(bx0, bx1, y, "Chest reach", $"{_reach} m");
         y = k.Pair(bx0, bx1, y, "Relay link", $"{LedgerReach.RelayRadius} m");
-        y = k.Pair(bx0, bx1, y, "Connected relays", _relays.ToString("N0", System.Globalization.CultureInfo.CurrentCulture));
+        y = k.Pair(bx0, bx1, y, "Physical relay hops", _relays.ToString("N0", System.Globalization.CultureInfo.CurrentCulture));
         var (guides, ink) = RangeGuides();
         y = k.Pair(bx0, bx1, y, "Range guides", guides, ink);
         var keys = _rangeKey?.Key ?? KeyChord.None;
