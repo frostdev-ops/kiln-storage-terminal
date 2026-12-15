@@ -25,11 +25,13 @@ grids, short counts, the split amount and that a typed amount moves only on Ente
 with Kiln's UI preview (tools/ui-preview in the Kiln repository): the mod's built DLL in a preview scene, with a reading
 put into its panel.
 
-The manifest requires Kiln 0.2.0-dev.32.25 or newer (`"dependencies": {"kiln": ">=0.2.0-dev.32.25"}`),
-mod API 0.2.49 (since 0.9.2; 0.9.0 and 0.9.1 needed 0.2.0-dev.32.24, 0.8.x needed 0.2.0-dev.32.9). Build and test with
-the published 32.25 SDK and TestKit, using
-the pinned NuGet feed. The same runtime
-floor applies in tests: Kiln.TestKit's real loader checks it. The SDK supplies `apiVersion` and `kilnBuild`.
+The manifest and TestKit require Kiln 0.2.0-dev.33.5 or newer. The pinned 33.5 SDK supplies API 0.2.62 and the `kilnBuild` stamp. Server and client use Ledger channel 11. Upgrade both together.
+
+### Cross-base links (0.10.0)
+
+The focused filter is `FullyQualifiedName~CrossBase`. The real TestKit loader checks registration, server settings and manifest fields. `CrossBaseWorld` supplies in-memory Kiln services to the production server handlers. Writes round-trip through JSON, and a move callback can revoke membership or disconnect a reader between steps. These tests exercise target discovery, binding, reads, moves, refunds, reloads, overlapping altars, cycles, stale visits, chain breaks and message budgets. They do not exercise the native transaction, streaming, the game client or an actual save.
+
+Existing `flamebound-ledger.bindings` data accepts optional links and chest base anchors. Each link records altar GUIDs at both ends and the target prop's placement when applicable. World authorizations use `flamebound-ledger.base-claims` version 1. Only explicit operator actions create them. A link never grants another reader permission. Entity numbers, temporary base indices and display names are unsuitable for saved ownership. A link whose last matching altar is gone needs a new link. New same-base bindings still work without membership services.
 
 ### Chest view and nicknames (0.8.1)
 
