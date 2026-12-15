@@ -5,6 +5,7 @@ Needs Kiln 0.2.0-dev.33.5 or newer. Install the same Ledger version on the host 
 - Link your Flame Altar bases from **Chests → Cross-base links**. Choose a remote ledger, a Flame Relay or a nearby border, then bind chests as usual. Existing same-base bindings and pages carry over.
 - The server checks access at both ends and along every chain. Use `/ledger status` to check access. The host or a server admin can authorize bases without Kiln memberships and share them with trusted players.
 - Each ledger supports up to 16 direct links. Hosts can set `maxBaseLinks` to zero to suspend cross-base reach without deleting links. Unlinking leaves bindings intact so an authorized editor can recover their pages.
+- Use **Next page** for long lists. Even with one binding slot left, you can choose any reachable chest. **Bind all** works on the current page.
 
 # Flamebound Ledger 0.9.2
 

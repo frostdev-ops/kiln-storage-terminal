@@ -8,7 +8,7 @@ The crafters of Embervale set amber over a banked flame so the hearth could reme
 [list]
 [*]Check [b]/ledger status[/b] at each base. The server checks inventory access and base membership along the whole path on every read and move. Editing links also requires permission to edit bases.
 [*]If Kiln has no members assigned, the host or a server admin can stand in that base and use [b]/ledger authorize[/b]. Whoever authorized it can share access with [b]/ledger trust "Player Name"[/b], revoke it with [b]/ledger untrust "Player Name"[/b] while that player is online, or release the authorization with [b]/ledger unclaim[/b].
-[*]Choose [b]Chests → Cross-base links → Link another base[/b]. Select a remote ledger or Flame Relay and choose [b]Link base[/b]. For neighboring bases, an adjacent relay bridge lets ordinary hops cross the border. Use [b]Find chests[/b] to bind the chests you want.
+[*]Choose [b]Chests → Cross-base links → Link another base[/b]. Select a remote ledger or Flame Relay and choose [b]Link base[/b]. For neighboring bases, an adjacent relay bridge lets ordinary hops cross the border. Use [b]Find chests[/b] to bind the chests you want. Large lists have a [b]Next page[/b] button.
 [*]Links work in one direction and cost no pages. Unlinking leaves paid bindings in place. Unbind to recover the pages. Hosts can lower [b]maxBaseLinks[/b] from 16 or set it to zero to suspend links without deleting them.
 [/list]
 
@@ -20,9 +20,9 @@ The Ledger's hitbox also fits its model instead of the taller chest it was clone
 [list]
 [*]Craft a [b]Flamebound Ledger[/b] at the Alchemist with 6 Paper, 4 Leather, 2 Bronze Bars, and 2 Amber. Place it inside a Flame Altar base and interact with [b]Read[/b].
 [*]All six recipes unlock with the Alchemist Apprentice Set as soon as your world has the Alchemist (the 0.7.2 fix), including when you brought your materials from another world.
-[*]Craft [b]Ledger Pages[/b] at the Alchemist from 1 Paper and 1 Wax each. Binding a chest uses one page. Unbinding returns it to your backpack, and [b]Unbind all[/b] returns every page at once.
-[*]On the [b]Chests[/b] tab, use [b]Find chests[/b] to bind ordinary and magic chests within 6 m (by default) of the ledger or a connected relay. [b]Bind all[/b] binds as many as your pages allow, in the order listed. By default a ledger binds up to 32 chests.
-[*]Craft a [b]Flame Relay[/b] at the Alchemist with 2 Copper Bars, 2 Amber, and 1 Wax. Place each relay within 12 m of the ledger or another connected relay in the same base. Chain relays to reach distant chests.
+[*]Craft [b]Ledger Pages[/b] at the Alchemist from 1 Paper and 1 Wax each. Binding a chest uses one page. Unbinding returns it to your backpack, and [b]Unbind all[/b] returns the pages for all paid bindings.
+[*]On the [b]Chests[/b] tab, use [b]Find chests[/b] to bind ordinary and magic chests within 6 m (by default) of the ledger or a connected relay. [b]Bind all[/b] binds as many on this page as your Ledger Pages and binding slots allow, in the order listed. By default a ledger binds up to 32 chests.
+[*]Craft a [b]Flame Relay[/b] at the Alchemist with 2 Copper Bars, 2 Amber, and 1 Wax. Place each relay within 12 m of the ledger or another connected relay. An adjacent relay bridge lets these hops cross the border. Chain relays to reach distant chests.
 [*]The relay comes in four looks for the same cost: the stone [b]Flame Relay[/b], the [b]Flame Relay Sconce[/b] for walls, the [b]Flame Relay Brazier[/b], and the [b]Hanging Flame Relay[/b] for ceilings. Any look links to any other with the same reach.
 [*]Hosts can raise the limits in [b]kiln-storage-terminal-server.json[/b]: up to 128 chests per ledger ([b]maxBindings[/b]) and a chest reach of 2 to 16 m ([b]chestReach[/b]). Changes apply at the next reading.
 [*]Use [b]Show range[/b] to see local reach. Amber motes follow active links into the relay crystals and the ledger. Their switch (Chests tab, [b]Ledger range[/b]) saves a personal preference in your Kiln profile.
@@ -43,7 +43,7 @@ The Ledger's hitbox also fits its model instead of the taller chest it was clone
 [*]Flamebound Ledger ships as a single .kiln file (the main ZIP holds just that file): double-click it, drag it onto the Kiln launcher, or copy it into kiln/mods/. If you extracted 0.9.1's folder into kiln/mods by hand, delete the kiln-storage-terminal folder first. Your settings are kept. The host and everyone who joins need the same Ledger version.
 [/list]
 
-Inventory access is required to browse or move items. Base-edit permission is required to bind or unbind chests. If a relay breaks, the ledger remembers affected bindings and restores their contents when the route returns. A chest that was picked up or destroyed shows as [b]Missing[/b]; unbind it to get its page back. Chests bound before 0.5.1 stay bound for free and return no page when unbound. The ledger keeps the pages for its bound chests, so the game will not let you pick it up until you unbind them or use [b]Take back[/b] for spare pages.
+Inventory access is required to browse or move items. Base-edit permission is required to bind or unbind chests. If a relay breaks, the ledger remembers affected bindings and restores their contents when the route returns. A remote chest can show as [b]Missing[/b] while unloaded. Visit the outpost and refresh. If the chest is gone, unbind it to get its page back. Chests bound before 0.5.1 stay bound for free and return no page when unbound. The ledger keeps the pages for its bound chests, so the game will not let you pick it up until you unbind them or use [b]Take back[/b] for spare pages.
 
 [url=https://github.com/frostdev-ops/kiln-storage-terminal]Source and MIT license[/url]
 
