@@ -16,29 +16,36 @@ internal sealed partial class LedgerCirculation
             return Notice(StockStatus.OpenLedger);
         if (visit.LastNumber is { } last && unchecked((int)(request.Number - last)) <= 0) return Notice(StockStatus.Busy);
         visit.LastNumber = request.Number;
-        var now = Environment.TickCount64;
+        var now = _env.TickCount64;
         // A bind or unbind on this ledger writes its bindings after the game's moves: a rename waits for it.
-        if (now < visit.NextChange || _ledgersBusy.Contains(visit.Ledger.Entity)) return Notice(StockStatus.Busy);
+        if (now < visit.NextChange || _ledgersBusy.ContainsKey(visit.Ledger.Entity)) return Notice(StockStatus.Busy);
         visit.NextChange = now + 250;
         try
         {
-            var status = ValidateReader(sender, visit, out var ledger, out var home, out bool canBind);
+            var status = ValidateReader(sender, visit, out var ledger, out var home, out var reader, out bool canBind);
             if (status != StockStatus.Ready) return Notice(status);
             if (!canBind) return Notice(StockStatus.AccessDenied);
-            if (!Capabilities.Is("kiln.saves") || !Capabilities.Is("kiln.spawn") || !Capabilities.Is("kiln.items") ||
-                !Capabilities.Is("stations.read"))
+            if (!_env.SavesAvailable || !_env.SpawnAvailable || !_env.ItemsAvailable || !_env.BasesAvailable)
                 return Notice(StockStatus.Unavailable);
-            var links = ReadBindings(ledger);
+            var links = ReadBindings(_env, ledger);
             int at = links?.Chests.FindIndex(link => link.Id == request.Binding) ?? -1;
             if (links is null || at < 0) return Notice(StockStatus.OpenOrdinaryChest);
+            if (links.Chests[at].Base is not null)
+            {
+                var path = CrossBaseNetwork.Resolve(_env, ledger, home, reader, true, links, LedgerRules.MaxBaseLinks);
+                if (Resolve(_env, links.Chests[at], path).IsNone) return Notice(StockStatus.AccessDenied);
+            }
             var named = nickname.Length == 0 ? null : nickname;
             if (links.Chests[at].Nickname != named)
             {
-                links.Chests[at] = links.Chests[at] with { Nickname = named };
-                EntityData.Set(ledger.Entity, BindingsKey, links);
+                var updated = CloneBindings(links, ledger);
+                updated.Chests[at] = updated.Chests[at] with { Nickname = named };
+                _env.SetEntityData(ledger.Entity, BindingsKey, updated);
+                links = updated;
             }
-            return Snapshot(request.Number, byteLimit, home.Id, links, canBind, StockStatus.Renamed,
-                LedgerReach.Read(ledger.Position, home), request.Binding) with { Pages = CountPages(sender, ledger, links) };
+            var network = CrossBaseNetwork.Resolve(_env, ledger, home, reader, requireEdit: false, links, LedgerRules.MaxBaseLinks);
+            return Snapshot(_env, request.Number, byteLimit, network, links, reader, canBind, StockStatus.Renamed, request.Binding,
+                ActivePreparedBaseName(sender, reader)) with { Pages = CountPages(_env, sender, ledger, links) };
         }
         catch (KilnUnavailableException) { return Notice(StockStatus.Unavailable); }
         catch (InvalidDataException) { return Notice(StockStatus.Unavailable); }

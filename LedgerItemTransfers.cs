@@ -11,7 +11,7 @@ internal sealed partial class LedgerCirculation
     // page order (the game's rows), equipped ones too (0.8.1: an eternal spell chosen as ammunition is equipped in its slot);
     // the reader's view shows those where they are and the moves refuse them (Movable, WithdrawTarget).
     [RequiresCapability("kiln.items")]
-    private static InventorySlot[]? BackpackSlots(EntityId owner)
+    internal static InventorySlot[]? ReadLiveBackpackSlots(EntityId owner)
     {
         if (Items.Read(owner) is not { Initialized: true, IsPlayer: true } inventory ||
             GameTypes.Find("keen::ecs::SlotSelection")?.Resolved.Field("actionbarEntityIds") is not { } field ||
@@ -30,50 +30,55 @@ internal sealed partial class LedgerCirculation
         try
         {
             if (!_visits.TryGetValue(sender, out var visit) || visit.Token != token ||
-                ValidateReader(sender, visit, out _, out _, out _) != StockStatus.Ready ||
-                BackpackSlots(sender) is not { } slots) return empty;
+                ValidateReader(sender, visit, out _, out _, out _, out _) != StockStatus.Ready ||
+                _env.BackpackSlots(sender) is not { } slots) return empty;
             var rows = slots.Select(slot => BackpackRow.Of(slot, LedgerItemFaces.Shown, ItemLook.Catalog)).ToArray();
-            var response = new BackpackSnapshot(stock.Number, CheckedTransfers.Available, rows) { Moves = BackpackMoves.State };
+            var response = new BackpackSnapshot(stock.Number, _env.CheckedMovesAvailable, rows) { Moves = _env.BackpackMovesState };
             return response.Split(byteLimit);
         }
         catch (KilnUnavailableException) { return empty; }
     }
 
-    private StockStatus ValidateReader(EntityId sender, Visit visit, out EntityInfo ledger, out BaseInfo home, out bool canBind)
+    private StockStatus ValidateReader(EntityId sender, Visit visit, out EntityInfo ledger, out LedgerBase home,
+        out LedgerPlayer reader, out bool canBind)
     {
         ledger = null!;
         home = null!;
+        reader = default;
         canBind = false;
         if (!sender.IsPlayer || !ReferenceEquals(_visits.GetValueOrDefault(sender), visit) || !visit.AtLedger)
             return StockStatus.OpenLedger;
-        if (!Players.Available || !Items.Available || !EntityData.Available || !World.Available || !Spawn.Available ||
-            !Bases.Available || !Saves.WorldDataReady) return StockStatus.Unavailable;
-        if (Players.Find(sender) is not { InGame: true, PermissionsKnown: true } player ||
-            player.Handle != visit.PlayerHandle || !player.Can(PlayerPermissions.AccessInventories)) return StockStatus.AccessDenied;
-        if (Inspect(visit.Ledger) is not { } current || !Near(sender, current.Position) ||
-            !EntityData.IsPersistent(current.Entity)) return StockStatus.OpenLedger;
-        if (Bases.Of(current.Entity) is not { } here || Bases.Of(sender)?.Id != here.Id) return StockStatus.OutsideBase;
+        if (!_env.PlayersAvailable || !_env.ItemsAvailable || !_env.EntityDataAvailable || !_env.WorldAvailable ||
+            !_env.SpawnAvailable || !_env.BasesAvailable || !_env.WorldDataReady) return StockStatus.Unavailable;
+        if (_env.FindPlayer(sender) is not { InGame: true, PermissionsKnown: true } player ||
+            !visit.OwnedBy(player) || !player.Can(PlayerPermissions.AccessInventories)) return StockStatus.AccessDenied;
+        if (Inspect(_env, visit.Ledger) is not { } current || !Near(_env, sender, current.Position) ||
+            !_env.IsPersistent(current.Entity)) return StockStatus.OpenLedger;
+        if (_env.BaseOf(current.Entity) is not { } here || _env.BaseOf(sender) is not { } playerBase ||
+            !BaseAnchor.SameBaseByAltar(playerBase, here)) return StockStatus.OutsideBase;
         ledger = current;
         home = here;
+        reader = player;
         canBind = player.Can(PlayerPermissions.EditBase);
         return StockStatus.Ready;
     }
 
-    private static bool IsEndpoint(EntityId entity, ChestBinding link, ChestMark mark, BaseId home, LedgerReach reach) =>
-        mark.Id == link.Id && Spawn.Inspect(entity) is { Template: { } template } info &&
+    private static bool IsEndpoint(ILedgerEnvironment env, EntityId entity, ChestBinding link, ChestMark mark,
+        CrossBaseNetwork network) =>
+        mark.Id == link.Id && env.Inspect(entity) is { Template: { } template } info &&
         template == link.Template && IsStorageChest(template) && SamePlacement(mark.SpawnTime, mark.Position, info) &&
-        EntityData.IsPersistent(entity) && reach.Covers(info.Position) && Bases.Of(entity)?.Id == home;
+        env.IsPersistent(entity) && env.BaseOf(entity) is { } chestBase && network.Reaches(chestBase, info.Position, link.Base);
 
-    private static List<ChestPage> ReadChests(LedgerBindings? bindings, BaseId home, LedgerReach reach)
+    private static List<ChestPage> ReadChests(ILedgerEnvironment env, LedgerBindings? bindings, CrossBaseNetwork network)
     {
         if (bindings is not { Chests.Count: > 0 }) return [];
         var chests = new Dictionary<Guid, ChestPage>();
         var remaining = bindings.Chests.ToDictionary(link => link.Id);
-        foreach (var entity in EntityData.Entities)
+        foreach (var entity in env.EntityDataEntities())
         {
-            if (!EntityData.TryGet<ChestMark>(entity, ChestKey, out var mark) ||
-                !remaining.TryGetValue(mark.Id, out var link) || !IsEndpoint(entity, link, mark, home, reach) ||
-                Items.Read(entity) is not { Initialized: true, IsPlayer: false, IsNpc: false } inventory) continue;
+            if (!env.TryGetEntityData<ChestMark>(entity, ChestKey, out var mark) ||
+                !remaining.TryGetValue(mark.Id, out var link) || !IsEndpoint(env, entity, link, mark, network) ||
+                env.ReadInventory(entity) is not { Initialized: true, IsPlayer: false, IsNpc: false } inventory) continue;
             remaining.Remove(mark.Id);
             chests.Add(link.Id, new(link, entity, inventory.Slots.Where(slot => slot.Category == InventoryCategory.Generic).ToArray()));
             if (remaining.Count == 0) break;
@@ -157,17 +162,24 @@ internal sealed partial class LedgerCirculation
     // One stack of one bound chest to the backpack (0.8.1): the slot the reader saw, if it still holds that item; one item
     // or, for Quantity 0, the whole stack as it is now. The game puts it where it fits, as a withdrawal without a slot.
     // Answers the items moved and, when none moved, why.
-    private static async Task<(int Moved, StockStatus Outcome)> TakeFromChest(EntityId sender, LedgerItemRequest req,
-        LedgerBindings? bindings, BaseId home, LedgerReach reach)
+    private static async Task<(int Moved, StockStatus Outcome)> TakeFromChest(ILedgerEnvironment env, EntityId sender,
+        LedgerItemRequest req, LedgerBindings? bindings, CrossBaseNetwork network, LedgerPlayer reader)
     {
-        if (bindings?.Chests.FirstOrDefault(link => link.Id == req.Binding) is not { } binding ||
-            ReadChests(new(bindings.SpawnTime, [binding], bindings.Position), home, reach) is not [var chest])
+        if (bindings?.Chests.FirstOrDefault(link => link.Id == req.Binding) is not { } binding)
             return (0, StockStatus.OpenOrdinaryChest);
+        if (ReadChests(env, new(bindings.SpawnTime, [binding], bindings.Position, bindings.Links), network) is not [var chest])
+        {
+            var placed = FindPlaced(env, new(null, [binding]));
+            var why = network.ClassifyUnreachable(env, binding, placed, reader, requireEdit: false);
+            return (0, why == BindingAccess.NoAccess ? StockStatus.AccessDenied
+                : why == BindingAccess.BaseMissing ? StockStatus.BaseUnavailable
+                : StockStatus.OpenOrdinaryChest);
+        }
         if (chest.Slots.FirstOrDefault(slot => slot.Slot == req.ChestSlot) is not { } slot || slot.Item != req.Item ||
             !Movable(slot))
             return (0, StockStatus.MoveRefused);
         int amount = req.Quantity == 0 ? slot.Count : Math.Min(req.Quantity, slot.Count);
-        var result = await CheckedTransfers.Move(chest.Owner, slot, sender, amount);
+        var result = await env.MoveChecked(chest.Owner, slot, sender, amount);
         if (result.Succeeded && result.Done > 0) return (result.Done, StockStatus.Moved);
         return (result.Done, result.Status switch
         {
@@ -184,26 +196,28 @@ internal sealed partial class LedgerCirculation
     // again after the move.
     private async Task<StockSnapshot> Rearrange(EntityId sender, Visit visit, LedgerItemRequest req, int byteLimit)
     {
-        if (!BackpackMoves.Available) return StockSnapshot.Notice(req.Number, StockStatus.BagMovesOff);
+        if (!_env.BackpackMovesAvailable) return StockSnapshot.Notice(req.Number, StockStatus.BagMovesOff);
         int moved = 0;
         var outcome = StockStatus.BagChanged;
-        if (BackpackSlots(sender) is { } bag && Array.Find(bag, s => s.Slot == req.BackpackSlot) is { } from &&
+        if (_env.BackpackSlots(sender) is { } bag && Array.Find(bag, s => s.Slot == req.BackpackSlot) is { } from &&
             Array.Find(bag, s => s.Slot == req.ToSlot) is { } to)
         {
             outcome = RearrangeCheck(req, from, to);
             if (outcome == StockStatus.Ready)
             {
-                var result = await BackpackMoves.Move(sender, from, to, req.Quantity);
+                var result = await _env.MoveWithin(sender, from, to, req.Quantity);
                 moved = Math.Max(0, result.Done);
                 outcome = BagOutcome(result);
             }
         }
-        var status = ValidateReader(sender, visit, out var ledger, out var home, out bool canBind);
+        var status = ValidateReader(sender, visit, out var ledger, out var home, out var reader, out bool canBind);
         if (status != StockStatus.Ready) return StockSnapshot.Notice(req.Number, status) with { Moved = moved };
         if (outcome == StockStatus.BagMovesOff) return StockSnapshot.Notice(req.Number, outcome) with { Moved = moved };
-        var links = ReadBindings(ledger);
-        return Snapshot(req.Number, byteLimit, home.Id, links, canBind, outcome, LedgerReach.Read(ledger.Position, home))
-            with { Moved = moved, Pages = canBind ? CountPages(sender, ledger, links) : default };
+        var links = ReadBindings(_env, ledger);
+        var network = CrossBaseNetwork.Resolve(_env, ledger, home, reader, requireEdit: false, links, LedgerRules.MaxBaseLinks);
+        return Snapshot(_env, req.Number, byteLimit, network, links, reader, canBind, outcome,
+            preparedBase: ActivePreparedBaseName(sender, reader))
+            with { Moved = moved, Pages = canBind ? CountPages(_env, sender, ledger, links) : default };
     }
 
     /// <summary>Whether a move within the backpack may go to Kiln: <see cref="StockStatus.Ready"/>, else why not. Equipped
@@ -249,56 +263,62 @@ internal sealed partial class LedgerCirculation
         if (visit.LastNumber is { } last && unchecked((int)(req.Number - last)) <= 0) return Notice(StockStatus.Busy);
         visit.LastNumber = req.Number;
         var mover = (sender, visit.PlayerHandle);
-        var now = Environment.TickCount64;
+        var now = _env.TickCount64;
         if (now < visit.NextChange || !_moving.TryAdd(mover, visit)) return Notice(StockStatus.Busy);
         visit.NextChange = now + 350;
         try
         {
-            var status = ValidateReader(sender, visit, out var ledger, out var home, out bool canBind);
+            var status = ValidateReader(sender, visit, out var ledger, out var home, out var reader, out bool canBind);
             if (status != StockStatus.Ready) return Notice(status);
             if (req.Action == LedgerItemAction.Rearrange) return await Rearrange(sender, visit, req, byteLimit);
-            if (!CheckedTransfers.Available) return Notice(StockStatus.Unavailable);
-            if (Items.Get(req.Item) is not { } item) return Notice(StockStatus.MoveRefused);
+            if (!_env.CheckedMovesAvailable) return Notice(StockStatus.Unavailable);
+            if (_env.GetItem(req.Item) is not { } item) return Notice(StockStatus.MoveRefused);
             int stackSize = item.IsGear ? 1 : Math.Max(1, item.MaxStack);
-            var bindings = ReadBindings(ledger);
-            var reach = LedgerReach.Read(ledger.Position, home);
+            var bindings = ReadBindings(_env, ledger);
+            var network = CrossBaseNetwork.Resolve(_env, ledger, home, reader, requireEdit: false, bindings, LedgerRules.MaxBaseLinks);
             if (req.Action == LedgerItemAction.TakeFromChest)
             {
-                var (taken, refused) = await TakeFromChest(sender, req, bindings, home.Id, reach);
+                var (taken, refused) = await TakeFromChest(_env, sender, req, bindings, network, reader);
                 moved = taken;
-                status = ValidateReader(sender, visit, out ledger, out home, out canBind);
+                status = ValidateReader(sender, visit, out ledger, out home, out reader, out canBind);
                 if (status != StockStatus.Ready) return Notice(status);
                 if (moved == 0 && refused is not StockStatus.NoMove) return Notice(refused);
-                var current = ReadBindings(ledger);
-                return Snapshot(req.Number, byteLimit, home.Id, current, canBind,
-                    moved > 0 ? StockStatus.Moved : StockStatus.NoMove, LedgerReach.Read(ledger.Position, home), req.Binding)
-                    with { Moved = moved, Pages = canBind ? CountPages(sender, ledger, current) : default };
+                var current = ReadBindings(_env, ledger);
+                var afterNet = CrossBaseNetwork.Resolve(_env, ledger, home, reader, requireEdit: false, current, LedgerRules.MaxBaseLinks);
+                return Snapshot(_env, req.Number, byteLimit, afterNet, current, reader, canBind,
+                    moved > 0 ? StockStatus.Moved : StockStatus.NoMove, req.Binding, ActivePreparedBaseName(sender, reader))
+                    with { Moved = moved, Pages = canBind ? CountPages(_env, sender, ledger, current) : default };
             }
-            var route = Route(req, ReadChests(bindings, home.Id, reach), stackSize);
+            var route = Route(req, ReadChests(_env, bindings, network), stackSize);
             bool deposit = req.IsDeposit;
             bool toEmpty = req.Action == LedgerItemAction.DepositToEmpty;
             int wanted = req.Quantity;
             var outcome = StockStatus.NoMove;
+            bool needsRefresh = false;
             for (int i = 0; i < route.Count; i++)
             {
                 var step = req.Action == LedgerItemAction.Deposit ? NextDeposit(route, i, wanted - moved) : route[i];
-                // Every await allows world changes, another player, or a different native inventory UI to act.
-                status = ValidateReader(sender, visit, out ledger, out home, out canBind);
-                if (status != StockStatus.Ready) return Notice(status);
+                // Rebuild after every move. Skipping stale slots on this tick needs only one live graph.
+                if (needsRefresh)
+                {
+                    status = ValidateReader(sender, visit, out ledger, out home, out reader, out canBind);
+                    if (status != StockStatus.Ready) return Notice(status);
+                    bindings = ReadBindings(_env, ledger);
+                    network = CrossBaseNetwork.Resolve(_env, ledger, home, reader, requireEdit: false, bindings, LedgerRules.MaxBaseLinks);
+                    needsRefresh = false;
+                }
                 var chest = step.Chest;
-                bindings = ReadBindings(ledger);
-                reach = LedgerReach.Read(ledger.Position, home);
                 if (bindings?.Chests.Any(link => link.Id == chest.Binding.Id && link.Template == chest.Binding.Template) != true ||
-                    !EntityData.TryGet<ChestMark>(chest.Owner, ChestKey, out var mark) ||
-                    !IsEndpoint(chest.Owner, chest.Binding, mark, home.Id, reach)) continue;
-                if (Items.Read(chest.Owner) is not { Initialized: true, IsPlayer: false, IsNpc: false } inv ||
+                    !_env.TryGetEntityData<ChestMark>(chest.Owner, ChestKey, out var mark) ||
+                    !IsEndpoint(_env, chest.Owner, chest.Binding, mark, network)) continue;
+                if (_env.ReadInventory(chest.Owner) is not { Initialized: true, IsPlayer: false, IsNpc: false } inv ||
                     inv.Slots.FirstOrDefault(s => s.Slot == step.Slot.Slot && s.Category == InventoryCategory.Generic) is not { } slot ||
                     !SameStack(slot, step.Slot)) continue;
 
                 InventorySlot? playerSlot = null;
                 if (!req.BackpackSlot.IsNone)
                 {
-                    playerSlot = BackpackSlots(sender)?.FirstOrDefault(s => s.Slot == req.BackpackSlot);
+                    playerSlot = _env.BackpackSlots(sender)?.FirstOrDefault(s => s.Slot == req.BackpackSlot);
                     if (playerSlot is null || !(deposit ? DepositWitness(req, playerSlot, moved) : WithdrawTarget(req, playerSlot, moved)))
                     {
                         outcome = StockStatus.MoveRefused;
@@ -320,8 +340,9 @@ internal sealed partial class LedgerCirculation
                 }
                 if (amount <= 0) break;
                 var result = deposit
-                    ? await CheckedTransfers.Move(sender, playerSlot!, chest.Owner, amount, slot)
-                    : await CheckedTransfers.Move(chest.Owner, slot, sender, amount, playerSlot);
+                    ? await _env.MoveChecked(sender, playerSlot!, chest.Owner, amount, slot)
+                    : await _env.MoveChecked(chest.Owner, slot, sender, amount, playerSlot);
+                needsRefresh = true;
                 moved = checked(moved + result.Done);
                 if (!result.Succeeded || result.Done == 0)
                 {
@@ -335,13 +356,14 @@ internal sealed partial class LedgerCirculation
                 }
                 if (toEmpty || req.Quantity == 0 || moved >= wanted || result.Done < amount) break;
             }
-            status = ValidateReader(sender, visit, out ledger, out home, out canBind);
+            status = ValidateReader(sender, visit, out ledger, out home, out reader, out canBind);
             if (status != StockStatus.Ready) return Notice(status);
             if (moved == 0 && outcome is not StockStatus.NoMove) return Notice(outcome);
-            var links = ReadBindings(ledger);
-            return Snapshot(req.Number, byteLimit, home.Id, links, canBind,
-                moved > 0 ? StockStatus.Moved : StockStatus.NoMove, LedgerReach.Read(ledger.Position, home))
-                with { Moved = moved, Pages = canBind ? CountPages(sender, ledger, links) : default };
+            var links = ReadBindings(_env, ledger);
+            var finalNet = CrossBaseNetwork.Resolve(_env, ledger, home, reader, requireEdit: false, links, LedgerRules.MaxBaseLinks);
+            return Snapshot(_env, req.Number, byteLimit, finalNet, links, reader, canBind,
+                moved > 0 ? StockStatus.Moved : StockStatus.NoMove, preparedBase: ActivePreparedBaseName(sender, reader))
+                with { Moved = moved, Pages = canBind ? CountPages(_env, sender, ledger, links) : default };
         }
         catch (KilnUnavailableException) { return Notice(StockStatus.Unavailable); }
         catch (InvalidDataException) { return Notice(StockStatus.Unavailable); }

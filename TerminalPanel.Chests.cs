@@ -22,8 +22,8 @@ internal sealed partial class TerminalPanel
     private bool _focusRename;
     private long _renameCancelledAt = long.MinValue / 2;
     private const long RenameCancelGraceMs = 300;
-    // The rows before the chests: the ledger's network, then its range (reach, relays, the range guides, the motes).
-    private const int OwnRows = 2;
+    // The rows before the chests: the ledger's network, its range, and its cross-base links.
+    private const int OwnRows = 3;
     internal static readonly Guid RangeRow = new("f1a3e000-0000-4000-8000-00000000a11e");
     // The picked row: a binding's id (none: the ledger's own row; RangeRow: the range row), or a nearby chest (none: the
     // overview row).
@@ -47,20 +47,29 @@ internal sealed partial class TerminalPanel
         _focusConfirm = false;
     }
 
-    /// <summary>The bound chests whose own name or ledger nickname matches the search (all of them for none).</summary>
+    /// <summary>The bound chests whose own name, ledger nickname, or remote base name matches the search (all of them for none).</summary>
     internal static BindingRow[] ChestRows(BindingRow[] all, string filter)
     {
         var term = filter.Trim();
         return term.Length == 0 ? all : Array.FindAll(all, row =>
             (row.Name ?? "").Contains(term, StringComparison.CurrentCultureIgnoreCase) ||
-            (row.Nickname ?? "").Contains(term, StringComparison.CurrentCultureIgnoreCase));
+            (row.Nickname ?? "").Contains(term, StringComparison.CurrentCultureIgnoreCase) ||
+            (row.BaseName ?? "").Contains(term, StringComparison.CurrentCultureIgnoreCase));
     }
 
-    /// <summary>A bound chest's second line in the list: its binding, after the chest's own name when it has a nickname.</summary>
+    /// <summary>A bound chest's second line in the list: its binding, after the chest's own name when it has a nickname,
+    /// plus its remote base name for cross-base bindings.</summary>
     internal static string ChestSubtitle(BindingRow chest)
     {
-        var line = chest.Missing ? "Picked up or destroyed" : chest.Paid ? "One Ledger Page" : "Bound before Ledger Pages";
-        return chest.Nicknamed && !string.IsNullOrEmpty(chest.Name) ? $"{chest.Name} · {line}" : line;
+        var line = chest.Access switch
+        {
+            BindingAccess.Missing => "Picked up or destroyed",
+            BindingAccess.NoAccess => "Base access required",
+            BindingAccess.BaseMissing => "Flame Altar base missing",
+            _ => chest.Paid ? "One Ledger Page" : "Bound before Ledger Pages"
+        };
+        if (chest.Nicknamed && !string.IsNullOrEmpty(chest.Name)) line = $"{chest.Name} · {line}";
+        return chest.CrossBase ? $"{chest.BaseName} · {line}" : line;
     }
 
     /// <summary>One stack of a picked chest as its view shows it: its name and count, made with the reading (off the draw
@@ -94,11 +103,12 @@ internal sealed partial class TerminalPanel
 
     /// <summary>The bound chest whose stacks a reading asks for: the one picked on the Chests tab, while it is in reach.</summary>
     private Guid ViewedChest() =>
-        _tab == ChestsTab && !_showNearby && _chosenChest != Guid.Empty && _chosenChest != RangeRow &&
+        _tab == ChestsTab && !_showNearby && !_showLinkTargets && _chosenChest != Guid.Empty &&
+        _chosenChest != RangeRow && _chosenChest != CrossBaseRow &&
         Array.Exists(_bindings, row => row.Id == _chosenChest && row.Present) ? _chosenChest : Guid.Empty;
 
     /// <summary>The picked chest's stacks, when the last reading carried them for it and the Chests tab shows it.</summary>
-    private ChestContents? ShownChest() => _tab == ChestsTab && !_showNearby ? _chestView.For(_chosenChest) : null;
+    private ChestContents? ShownChest() => _tab == ChestsTab && !_showNearby && !_showLinkTargets ? _chestView.For(_chosenChest) : null;
 
     private void AutoReadChest()
     {
@@ -163,12 +173,21 @@ internal sealed partial class TerminalPanel
     internal static NearbyRow[] NearbyRows(NearbyRow[] all, string filter)
     {
         var term = filter.Trim();
-        return term.Length == 0 ? all : Array.FindAll(all, row => row.Name.Contains(term, StringComparison.CurrentCultureIgnoreCase));
+        return term.Length == 0 ? all : Array.FindAll(all, row =>
+            row.Name.Contains(term, StringComparison.CurrentCultureIgnoreCase) ||
+            (row.BaseName ?? "").Contains(term, StringComparison.CurrentCultureIgnoreCase));
     }
 
     /// <summary>A bound chest's state in words and its tone: the words always come with the colour.</summary>
-    internal static (string Words, UiTone Tone) ChestState(BindingRow chest) =>
-        chest.Missing ? ("Missing", UiTone.Bad) : chest.Present ? ("In reach", UiTone.Ok) : ("Out of reach", UiTone.Warn);
+    internal static (string Words, UiTone Tone) ChestState(BindingRow chest) => chest.Access switch
+    {
+        BindingAccess.InReach => ("In reach", UiTone.Ok),
+        BindingAccess.OutOfReach => ("Out of reach", UiTone.Warn),
+        BindingAccess.NoAccess => ("No access", UiTone.Warn),
+        BindingAccess.BaseMissing => ("Base missing", UiTone.Bad),
+        BindingAccess.Missing => ("Missing", UiTone.Bad),
+        _ => ("Out of reach", UiTone.Warn)
+    };
 
     private static string Metres(ushort tenths) => (tenths / 10.0).ToString("0.#", CultureInfo.CurrentCulture) + " m";
 
@@ -177,6 +196,11 @@ internal sealed partial class TerminalPanel
     private void DrawChestsBook(UiDraw ui, UiKit k, UiRect book, UiRect search, UiRect list, UiRect foot)
     {
         _mouseDrag.Cancel();
+        if (_showLinkTargets)
+        {
+            DrawLinkTargetsBook(ui, k, book, search, list, foot);
+            return;
+        }
         if (_showNearby)
         {
             DrawNearbyBook(ui, k, book, search, list, foot);
@@ -189,7 +213,7 @@ internal sealed partial class TerminalPanel
         var rows = ChestRows(_bindings, _chestFilter);
 
         // the picked row from the binding it shows (rows move when a reading changes them)
-        int picked = _chosenChest == Guid.Empty ? 0 : _chosenChest == RangeRow ? 1
+        int picked = _chosenChest == Guid.Empty ? 0 : _chosenChest == RangeRow ? 1 : _chosenChest == CrossBaseRow ? 2
             : Array.FindIndex(rows, row => row.Id == _chosenChest) is var at and >= 0 ? at + OwnRows : 0;
         if (picked == 0 && _chosenChest != Guid.Empty) Choose(Guid.Empty);
         _chestRows.Selected = picked;
@@ -205,14 +229,14 @@ internal sealed partial class TerminalPanel
                     ui.FocusKeyboardHere();
                     _focusChestRow = false;
                 }
-                var row = i == 0 ? LedgerRow() : i == 1 ? RangeRowContent() : ChestRow(rows[i - OwnRows]);
+                var row = i == 0 ? LedgerRow() : i == 1 ? RangeRowContent() : i == 2 ? CrossBaseRowContent() : ChestRow(rows[i - OwnRows]);
                 if (ui.ListRow("##ledger.chest" + i, row, new UiWidgetOptions { Selected = i == _chestRows.Selected })) _chestRows.Selected = i;
             }
             _chestRows.End();
         }
         ui.EndChild();
         var sel = _chestRows.Selected;
-        var chosen = sel == 1 ? RangeRow : sel < OwnRows || sel - OwnRows >= rows.Length ? Guid.Empty : rows[sel - OwnRows].Id;
+        var chosen = sel == 1 ? RangeRow : sel == 2 ? CrossBaseRow : sel < OwnRows || sel - OwnRows >= rows.Length ? Guid.Empty : rows[sel - OwnRows].Id;
         if (chosen != _chosenChest) Choose(chosen);
 
         var mid = k.BookFoot(foot, $"{Plural(_bindings.Length, "binding", "bindings")} of {_limit:N0}");
@@ -251,7 +275,8 @@ internal sealed partial class TerminalPanel
     private void ChestSearch(UiDraw ui, UiKit k, UiRect s)
     {
         ui.PlaceNextWidget(s.X, s.Y, s.X + s.Width, s.Y + s.Height);
-        if (ui.SearchField("##ledger.chests.search", ref _chestFilter, _showNearby ? "Search chests by name" : "Search chests by name or nickname",
+        var placeholder = _showLinkTargets ? "Search bases by name" : _showNearby ? "Search chests by name or base" : "Search chests by name, nickname or base";
+        if (ui.SearchField("##ledger.chests.search", ref _chestFilter, placeholder,
                 new UiWidgetOptions { NoFindKeys = true }))
             _chestRows.ScrollToTop();
     }
@@ -290,7 +315,12 @@ internal sealed partial class TerminalPanel
                         }
                         : new UiRowContent
                         {
-                            Title = rows[i - 1].Name, Subtitle = $"{Metres(rows[i - 1].Distance)} from the ledger",
+                            Title = rows[i - 1].Name,
+                            Subtitle = string.IsNullOrEmpty(rows[i - 1].BaseName)
+                                ? $"{Metres(rows[i - 1].Distance)} from the ledger"
+                                : rows[i - 1].Distance == ushort.MaxValue
+                                    ? $"{rows[i - 1].BaseName} · Distant base"
+                                    : $"{rows[i - 1].BaseName} · {Metres(rows[i - 1].Distance)}",
                             Icon = UiGameLook.ArtAt(LedgerLook.ChestIcon)?.Image, Chevron = true
                         };
                     if (ui.ListRow("##ledger.nearby" + i, row, new UiWidgetOptions { Selected = i == _chestRows.Selected })) _chestRows.Selected = i;
@@ -321,6 +351,11 @@ internal sealed partial class TerminalPanel
         if (_chosenChest == RangeRow)
         {
             RangeInspector(ui, k, info);
+            return;
+        }
+        if (_chosenChest == CrossBaseRow)
+        {
+            CrossBaseInspector(ui, k, info);
             return;
         }
         var chest = _chosenChest == Guid.Empty ? (BindingRow?)null : Array.Find(_bindings, row => row.Id == _chosenChest);
@@ -437,14 +472,19 @@ internal sealed partial class TerminalPanel
         var (words, tone) = ChestState(chest);
         if (_renaming == chest.Id && (!_canBind || asking is not null)) StopRename();
         var (bx0, bx1, y) = LedgerLook.BeginBody(k, "##ledger.chest", x0, x1, top, bottom - bh - k.U(16));
-        y += k.Paragraph(bx0, y, bx1 - bx0, chest.Missing
-                ? "It was picked up or destroyed. Unbind it to get its Ledger Page back."
-                : chest.Present ? "In reach: its items are part of the ledger’s stock."
-                : "Out of the ledger’s reach. Reconnect a Flame Relay path to read it again, or unbind it.",
+        y += k.Paragraph(bx0, y, bx1 - bx0, chest.Access switch
+            {
+                BindingAccess.Missing => "It was picked up or destroyed. Unbind it to get its Ledger Page back.",
+                BindingAccess.NoAccess => "You do not have access to this chest’s base right now. Its items are hidden from your reading.",
+                BindingAccess.BaseMissing => "This chest’s Flame Altar base is missing. Restore the base or unbind the chest to get its Ledger Page back.",
+                BindingAccess.InReach => "In reach: its items are part of the ledger’s stock.",
+                _ => "Out of the ledger’s reach. Reconnect a Flame Relay or cross-base link to read it again, or unbind it."
+            },
             GameTextStyle.UiBody, 24, UiToken.Sub, lineGap: 1.36f) + k.U(UiKit.SectionGapUnits);
         y = DrawChestContents(ui, k, bx0, bx1, y, chest, info.X + info.Width) + k.U(UiKit.SectionGapUnits);
         y = k.Divider(bx0, bx1, y, "Binding");
         y = k.Pair(bx0, bx1, y, "State", words, tone switch { UiTone.Ok => UiToken.Ok, UiTone.Warn => UiToken.Warn, _ => UiToken.Bad });
+        if (chest.CrossBase) y = k.Pair(bx0, bx1, y, "Base", chest.BaseName);
         y = k.Pair(bx0, bx1, y, "Ledger Page", chest.Paid ? "Kept in the ledger" : "Bound before Ledger Pages");
         // a nickname is the ledger's own: the chest keeps its name in the game
         if (chest.Nicknamed && !string.IsNullOrEmpty(chest.Name)) y = k.Pair(bx0, bx1, y, "Name in the game", chest.Name);
@@ -459,7 +499,7 @@ internal sealed partial class TerminalPanel
         else if (_canBind && _renaming == chest.Id) y = DrawRename(ui, k, bx0, bx1, y + k.U(16), chest, actionable);
         else if (_canBind)
         {
-            if (LedgerLook.BodyButton(k, bx0, bx1, y + k.U(16), "Rename##ledger.rename", UiButtonKind.Secondary, actionable, out var r))
+            if (LedgerLook.BodyButton(k, bx0, bx1, y + k.U(16), "Rename##ledger.rename", UiButtonKind.Secondary, actionable && (!chest.CrossBase || chest.Present), out var r))
                 StartRename(chest);
             _ = ui.InfoTip("Give this chest a name of its own in the ledger. The chest keeps its name in the game.");
             if (LedgerLook.BodyButton(k, bx0, bx1, r + k.U(10), "Unbind##ledger.unbind", UiButtonKind.DestructivePlain, actionable, out var b))
@@ -514,8 +554,13 @@ internal sealed partial class TerminalPanel
             top + k.Paragraph(x0, top, x1 - x0, text, GameTextStyle.UiBody, 21, ink, lineGap: 1.3f);
 
         if (!chest.Present)
-            return Note(k.Divider(x0, x1, y, "Contents"), chest.Missing ? "The chest is gone, so the ledger can’t read it."
-                : "Out of reach: the ledger can’t read this chest.", UiToken.Sub);
+            return Note(k.Divider(x0, x1, y, "Contents"), chest.Access switch
+            {
+                BindingAccess.Missing => "The chest is gone, so the ledger can’t read it.",
+                BindingAccess.NoAccess => "Base access required: the ledger hides this chest’s contents.",
+                BindingAccess.BaseMissing => "The chest’s Flame Altar base is missing.",
+                _ => "Out of reach: the ledger can’t read this chest."
+            }, UiToken.Sub);
         if (ShownChest() is not { } view)
         {
             var waiting = _stale ? "Refresh the ledger to read this chest."
@@ -622,7 +667,8 @@ internal sealed partial class TerminalPanel
             y += k.Paragraph(bx0, y, bx1 - bx0, pageLine, GameTextStyle.UiBody, 24, pages > 0 ? UiToken.Sub : UiToken.Warn, lineGap: 1.36f)
                 + k.U(UiKit.SectionGapUnits);
             y = k.Divider(bx0, bx1, y, "Where");
-            y = k.Pair(bx0, bx1, y, "From the ledger", Metres(chest.Distance));
+            if (!string.IsNullOrEmpty(chest.BaseName)) y = k.Pair(bx0, bx1, y, "Base", chest.BaseName);
+            y = k.Pair(bx0, bx1, y, "From the ledger", chest.Distance == ushort.MaxValue ? "Distant base" : Metres(chest.Distance));
             y = k.Pair(bx0, bx1, y, "Chest reach", $"{_reach} m");
             LedgerLook.EndBody(k, bx0, bx1, y + k.U(6));
             var (a0, a1, b0, b1) = LedgerLook.TwoButtons(k, x0, x1, "Bind chest", "Back");

@@ -15,14 +15,15 @@ public sealed class KilnStorageTerminalMod : Mod
 
     public override void OnLoad()
     {
-        // The host's rules (binding limit, chest reach). Each reading carries them, so a joined player's copy is unused.
+        // The host's rules (binding limit, chest reach, cross-base link limit). Each reading carries them.
         LedgerRules.Settings = Config.Register<LedgerServerSettings>(ConfigKind.Server).Value;
         LedgerCirculation.Log = Log;
         // "8" (0.6.0): bindings say when their chest is missing, readings carry the host's rules and the shown item.
         // "9" (0.8.1): a reading can carry one bound chest's stacks, bindings carry nicknames, a take names one chest slot.
         // "10" (0.8.2): stock, chest and backpack rows carry the item's look (category, rarity, level) for tips and the inspector;
         // an item request can move a backpack stack onto another backpack slot (Rearrange), and the backpack says whether it can.
-        _channel = Network.Channel("kiln-storage-terminal:ledger", "10", maxMessageBytes: StockSnapshot.MaxBytes)
+        // "11" (0.10.0): cross-base linking (BaseLinks, LinkTargets, BaseLinkLimit, HomeAuth, PreparedBase, BindingAccess, BaseName).
+        _channel = Network.Channel("kiln-storage-terminal:ledger", "11", maxMessageBytes: StockSnapshot.MaxBytes)
             .Register<LedgerRequest>((q, ctx) => _ = ReplyStock(ctx, q.Visit, () => Read(ctx.Player, q, ctx.Channel.MaxMessageBytes)), NetDirection.ToServer)
             .Register<LedgerItemRequest>((q, ctx) => _ = ReplyStock(ctx, q.Visit, () => _ledger.TransferItem(ctx.Player, q, ctx.Channel.MaxMessageBytes)), NetDirection.ToServer)
             .Register<LedgerRangeRequest>((q, ctx) => _ = ReplyRange(ctx, q), NetDirection.ToServer)
@@ -32,6 +33,10 @@ public sealed class KilnStorageTerminalMod : Mod
             .Register<LedgerOpened>((notice, _) => Open(notice), NetDirection.ToClient)
             .Register<LedgerParticlePulse>((pulse, _) => ReceiveParticles(pulse), NetDirection.ToClient);
 
+        // The station event is optional on clients and in the offline host. All requests resolve live bases
+        // independently, so the event can only evict a stale preparation earlier.
+        if (Capabilities.Is("stations.events"))
+            Events.On<BasesChangedEvent>(_ => _ledger.OnBasesChanged());
         Context.Tick.Pre += TickFlame;
         if (Client.IsClient)
         {
@@ -45,6 +50,31 @@ public sealed class KilnStorageTerminalMod : Mod
         }
         Log.Info("Flamebound Ledger loaded.");
     }
+
+    [Command("ledger status", Description = "Show cross-base ownership and authorization for the Flame Altar base you stand in.",
+        Permission = CommandPermission.Everyone)]
+    private string LedgerStatusCommand(CommandContext ctx) =>
+        LedgerCrossBaseCommands.Status(_ledger.Env, ctx.Source.Player);
+
+    [Command("ledger authorize", Description = "Authorize the Flame Altar base you stand in for your Flamebound Ledger cross-base links.",
+        Permission = CommandPermission.Everyone)]
+    private string LedgerAuthorizeCommand(CommandContext ctx) =>
+        LedgerCrossBaseCommands.Authorize(_ledger.Env, ctx.Source.Player);
+
+    [Command("ledger unclaim", Description = "Release your Flamebound Ledger authorization for the Flame Altar base you stand in.",
+        Permission = CommandPermission.Everyone)]
+    private string LedgerUnclaimCommand(CommandContext ctx) =>
+        LedgerCrossBaseCommands.Unclaim(_ledger.Env, ctx.Source.Player);
+
+    [Command("ledger trust", Description = "Allow an online player to use your Flamebound Ledger claim in the base you stand in.",
+        Permission = CommandPermission.Everyone)]
+    private string LedgerTrustCommand(CommandContext ctx, string player) =>
+        LedgerCrossBaseCommands.SetTrust(_ledger.Env, ctx.Source.Player, player, allow: true);
+
+    [Command("ledger untrust", Description = "Remove an online player from your Flamebound Ledger claim in the base you stand in.",
+        Permission = CommandPermission.Everyone)]
+    private string LedgerUntrustCommand(CommandContext ctx, string player) =>
+        LedgerCrossBaseCommands.SetTrust(_ledger.Env, ctx.Source.Player, player, allow: false);
 
     private void TickFlame(in TickInfo tick) => _flame.Tick(SendParticles);
 
@@ -89,6 +119,13 @@ public sealed class KilnStorageTerminalMod : Mod
         }
         else if (_channel?.SendTo(e.Guest, notice) == false)
             Log.Debug("Ledger reader disconnected before the ledger opened.");
+    }
+
+    [Subscribe]
+    private void OnServerStarted(ServerStartedEvent e)
+    {
+        _ledger.Clear();
+        _flame.Clear();
     }
 
     private void Open(LedgerOpened notice)

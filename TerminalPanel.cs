@@ -141,8 +141,8 @@ internal sealed partial class TerminalPanel(Func<LedgerRequest, bool> request, F
         // Kiln's game look (mod API 0.2.35+, the player's style, no theme of our own): the game's ornamented frame, the title
         // row with its close button, the world dimmed and blurred behind, the player's UI scale. Sized for 1080p; Kiln keeps it
         // inside the display at every Kiln size.
-        _screen = Ui.Screen("Flamebound Ledger", Draw, new UiScreenOptions { Width = 1560, Height = 860 });
-        _splitScreen = Ui.Screen("Split stack", DrawSplit, new UiScreenOptions { Width = 760, Height = 470 });
+        _screen = Ui.Screen("Flamebound Ledger", Draw, new UiScreenOptions { ClassicLook = false, Width = 1560, Height = 860 });
+        _splitScreen = Ui.Screen("Split stack", DrawSplit, new UiScreenOptions { ClassicLook = false, Width = 760, Height = 470 });
         // UiKey exposes the View/Back button. The right face button normally generates a
         // separate synthetic Escape, so consume its press only when this ledger has input.
         _cancelKey = KeyInput.Listen(HandleCancelFace, KeyListenFlags.Pad);
@@ -163,8 +163,8 @@ internal sealed partial class TerminalPanel(Func<LedgerRequest, bool> request, F
     }
 
     /// <summary>Back steps out of the innermost view first: a carried backpack stack, a question, a rename, the letter search,
-    /// the chests in reach; then the ledger closes.</summary>
-    private bool BackSteps => _confirm is not null || _renaming != Guid.Empty || _searchKeys || _showNearby || _carry is not null;
+    /// the chests in reach or link targets; then the ledger closes.</summary>
+    private bool BackSteps => _confirm is not null || _renaming != Guid.Empty || _searchKeys || _showNearby || _showLinkTargets || _carry is not null;
 
     private void Back(UiDraw ui)
     {
@@ -177,6 +177,7 @@ internal sealed partial class TerminalPanel(Func<LedgerRequest, bool> request, F
             _searchKeys = _focusSearchKeys = false;
             _jumpTo = "stock";
         }
+        else if (_showLinkTargets) CloseLinkTargets();
         else if (_showNearby) CloseNearby();
         else ui.CloseScreen();
     }
@@ -215,6 +216,7 @@ internal sealed partial class TerminalPanel(Func<LedgerRequest, bool> request, F
         _tab = ItemsTab;
         ResetInventory();
         ResetChests();
+        ResetCrossBase();
         // the stock's first tile takes the keyboard and controller focus when the first reading shows, as Kiln's lists do
         _jumpTo = "stock";
         _bindings = [];
@@ -281,10 +283,11 @@ internal sealed partial class TerminalPanel(Func<LedgerRequest, bool> request, F
     private void TimedOut(Pending command)
     {
         _pending = null;
-        if (command.Action != LedgerAction.ScanNearby)
+        if (command.Action is not (LedgerAction.ScanNearby or LedgerAction.ScanLinkTargets))
         {
             _stale = _ready;
             CloseNearby();
+            CloseLinkTargets();
         }
         SetMessage(command.IsTransfer
             ? "Transfer result unknown. Check your backpack and refresh before trying again."
@@ -334,12 +337,35 @@ internal sealed partial class TerminalPanel(Func<LedgerRequest, bool> request, F
                 pending.ChangesPages && snapshot.Status is StockStatus.OpenOrdinaryChest or StockStatus.Full or StockStatus.MoveRefused)
                 _pages = snapshot.Pages;
             _reach = snapshot.Reach;
+            _baseLinkLimit = snapshot.BaseLinkLimit;
+            if (snapshot.Status == StockStatus.LinkTargets)
+            {
+                if (!_showLinkTargets) _chestFilter = "";
+                _showLinkTargets = true;
+                _showNearby = false;
+                _chestView.PickChanged(Environment.TickCount64);
+                _linkTargets = snapshot.LinkTargets;
+                _baseLinks = snapshot.BaseLinks;
+                _homeAuth = snapshot.HomeAuth;
+                _preparedBase = snapshot.PreparedBase;
+                _chosenLinkTarget = _linkTargets.Length > 0 ? _linkTargets[0].TargetId : Guid.Empty;
+                _relays = snapshot.Relays;
+                _tab = ChestsTab;
+                _searchKeys = _focusSearchKeys = false;
+                _focusChestRow = true;
+                _chestRows.ScrollToTop();
+                return;
+            }
             if (snapshot.Status == StockStatus.Nearby)
             {
                 _showNearby = true;
+                _showLinkTargets = false;
                 // Back to the bound chests reads the picked one again
                 _chestView.PickChanged(Environment.TickCount64);
                 _nearby = snapshot.Candidates;
+                _baseLinks = snapshot.BaseLinks;
+                _homeAuth = snapshot.HomeAuth;
+                _preparedBase = snapshot.PreparedBase;
                 _chosenNearby = default;
                 _relays = snapshot.Relays;
                 _tab = ChestsTab;
@@ -378,6 +404,12 @@ internal sealed partial class TerminalPanel(Func<LedgerRequest, bool> request, F
                 StockStatus.NoMove when pending.ItemAction == LedgerItemAction.Deposit =>
                     "Nothing deposited. Refresh to check your slot and available chest space.",
                 StockStatus.NoMove => "No items taken. The chest may be empty or your backpack full.",
+                StockStatus.BaseAuthorized => "This Flame Altar base is authorized for your cross-base links.",
+                StockStatus.LinkPrepared => string.IsNullOrEmpty(snapshot.PreparedBase)
+                    ? "Cross-base link started. Open a Flamebound Ledger in another of your bases to complete it."
+                    : $"Cross-base link started from {snapshot.PreparedBase}. Open a ledger in another of your bases to complete it.",
+                StockStatus.BaseLinked => "Cross-base link added.",
+                StockStatus.BaseUnlinked => "Cross-base link removed.",
                 _ when pending.Action is LedgerAction.BindNearby or LedgerAction.BindAllNearby =>
                     BindMessage(snapshot.Bound, snapshot.Skipped, ref warn),
                 _ => ""
@@ -389,11 +421,16 @@ internal sealed partial class TerminalPanel(Func<LedgerRequest, bool> request, F
             _ready = true;
             _canBind = snapshot.CanBind;
             _limit = snapshot.Limit;
+            _baseLinkLimit = snapshot.BaseLinkLimit;
+            _baseLinks = snapshot.BaseLinks;
+            _homeAuth = snapshot.HomeAuth;
+            _preparedBase = snapshot.PreparedBase;
             _pages = snapshot.Pages;
             AcceptReading(snapshot.Number);
             _stale = false;
             _oversized = snapshot.Status == StockStatus.TooLarge;
             CloseNearby();
+            CloseLinkTargets();
             _relays = snapshot.Relays;
             _bindings = snapshot.Bindings;
             _chestView.Accept(view);
@@ -461,15 +498,17 @@ internal sealed partial class TerminalPanel(Func<LedgerRequest, bool> request, F
         {
             _canBind = false;
             CloseNearby();
+            CloseLinkTargets();
         }
         else if (status == StockStatus.OpenOrdinaryChest)
         {
             CloseNearby();
             _stale = _ready && command.IsTransfer;
         }
-        else if (action is LedgerAction.BindNearby or LedgerAction.BindAllNearby && status != StockStatus.Busy)
+        else if (action is LedgerAction.BindNearby or LedgerAction.BindAllNearby or LedgerAction.LinkBase && status != StockStatus.Busy)
         {
             CloseNearby();
+            CloseLinkTargets();
         }
 
         if (status is not (StockStatus.Busy or StockStatus.BackpackRoom) &&
@@ -499,6 +538,11 @@ internal sealed partial class TerminalPanel(Func<LedgerRequest, bool> request, F
                 $"Make room in your backpack for {pagesNeeded:N0} Ledger {(pagesNeeded == 1 ? "Page" : "Pages")}, then unbind all.",
             StockStatus.PageRoom => "Make room in your backpack for this chest’s Ledger Page, then unbind it.",
             StockStatus.PageSlot => "The ledger’s page slot is full or holds other items. Use Take back first.",
+            StockStatus.AlreadyLinked => "That base target is already linked to this ledger.",
+            StockStatus.LinksFull => "This ledger has reached its cross-base link limit.",
+            StockStatus.CrossBaseDisabled => "Cross-base links are turned off on this host.",
+            StockStatus.BaseOwnershipNeeded => "Ask the host or a server admin to use /ledger authorize and /ledger trust at the unassigned base.",
+            StockStatus.BaseUnavailable => "That Flame Altar base is missing or its ownership cannot be verified right now.",
             _ => command.IsTransfer ? "Transfers are unavailable right now." : "The Flame could not complete that reading."
         };
         SetMessage(moved > 0 && command.Bag is null ? $"{TransferMessage(command, moved)} {message}" : message, warning: true);
@@ -636,6 +680,7 @@ internal sealed partial class TerminalPanel(Func<LedgerRequest, bool> request, F
         try
         {
             if (!_ready || _tab == ItemsTab) ItemsInspector(ui, k, info);
+            else if (_showLinkTargets) LinkTargetsInspector(ui, k, info);
             else if (_showNearby) NearbyInspector(ui, k, info);
             else ChestsInspector(ui, k, info);
         }
@@ -652,7 +697,7 @@ internal sealed partial class TerminalPanel(Func<LedgerRequest, bool> request, F
 
     private PageMode Mode => !_ready ? PageMode.Reading
         : _tab == ItemsTab ? (_searchKeys ? PageMode.Letters : _carry is not null ? PageMode.Carry : PageMode.Items)
-        : _showNearby ? PageMode.Nearby
+        : _showNearby || _showLinkTargets ? PageMode.Nearby
         : _renaming == Guid.Empty && ShownChest() is { TooLarge: false } ? PageMode.Chest : PageMode.Chests;
 
     // concurrent: the screen reads it on the render thread only, but tests ask for hints in parallel (a plain dictionary
@@ -752,6 +797,11 @@ internal sealed partial class TerminalPanel(Func<LedgerRequest, bool> request, F
         LedgerAction.TakeBack => "Taking back ledger items…",
         LedgerAction.TakeChest => "Moving items to your backpack…",
         LedgerAction.QuickStack => "Depositing matching items…",
+        LedgerAction.AuthorizeBase => "Authorizing this base…",
+        LedgerAction.PrepareLink => "Preparing cross-base link…",
+        LedgerAction.ScanLinkTargets => "Finding linked bases…",
+        LedgerAction.LinkBase => "Linking base…",
+        LedgerAction.UnlinkBase => "Removing base link…",
         null when command.ItemAction == LedgerItemAction.TakeFromChest => "Taking from the chest…",
         null when command.IsWithdrawal => "Withdrawing items…",
         null => "Depositing items…",

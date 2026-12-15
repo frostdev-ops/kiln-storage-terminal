@@ -14,10 +14,15 @@ internal sealed class LedgerServerSettings
     public int MaxBindings { get; set; } = LedgerRules.DefaultBindings;
 
     [Comment("How far, in metres, the ledger and each connected Flame Relay reach chests.\n" +
-        "Chests must still be in the ledger's own base. Relays still link within 12 m of each other.\n" +
+        "Chests must be in the ledger's own base or an authorized linked base. Relays still link within 12 m of each other.\n" +
         "Lowering it leaves chests beyond the new reach bound but out of reach until they are moved closer."),
      Range(LedgerRules.MinChestReach, LedgerRules.MaxChestReach, 1)]
     public int ChestReach { get; set; } = LedgerRules.DefaultChestReach;
+
+    [Comment("How many cross-base links one Flamebound Ledger can hold (0 disables cross-base links).\n" +
+        "Lowering it keeps existing links saved; setting 0 turns cross-base reach off at the next reading."),
+     Range(0, LedgerRules.MaxBaseLinksCap, 1)]
+    public int MaxBaseLinks { get; set; } = LedgerRules.DefaultBaseLinks;
 }
 
 internal static class LedgerRules
@@ -30,6 +35,8 @@ internal static class LedgerRules
     // Past 16 m one ledger's reach spans most of a starting base, and the range survey samples farther than its
     // ground rays are meant for. Relays extend reach further.
     internal const int MaxChestReach = 16;
+    internal const int DefaultBaseLinks = 16;
+    internal const int MaxBaseLinksCap = 16;
 
     private static LedgerServerSettings _settings = new();
 
@@ -42,4 +49,5 @@ internal static class LedgerRules
 
     internal static int MaxBindings => Math.Clamp(Settings.MaxBindings, 1, MaxBindingsCap);
     internal static int ChestReach => Math.Clamp(Settings.ChestReach, MinChestReach, MaxChestReach);
+    internal static int MaxBaseLinks => Math.Clamp(Settings.MaxBaseLinks, 0, MaxBaseLinksCap);
 }

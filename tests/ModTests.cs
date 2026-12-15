@@ -106,15 +106,15 @@ public sealed class ModTests
     {
         var stock = new Dictionary<ItemId, long> { [new(1)] = 9, [new(2)] = 3 };
         BindingRow[] bindings = [new(Guid.NewGuid(), "Tools", true)];
-        // 0.8.2: 42 bytes of header, 26 for the binding (its nickname's length too) and 21 a row (its flags and look) leave
-        // room for one row in 92
-        var small = StockSnapshot.FromStock(8, stock, 92, bindings, true, StockStatus.Ready);
+        // 0.10.0 (channel 11): 46 bytes of header, 26 for the binding (its nickname + empty base name too) and 21 a row
+        // (its flags and look) leave room for one row in 96
+        var small = StockSnapshot.FromStock(8, stock, 96, bindings, true, StockStatus.Ready);
         Assert.Equal(StockStatus.TooLarge, small.Status);
         Assert.Empty(small.Rows);
         Assert.Equal(bindings, small.Bindings);
 
         stock[new(2)] = 0;
-        var fits = StockSnapshot.FromStock(8, stock, 92, bindings, true, StockStatus.Ready);
+        var fits = StockSnapshot.FromStock(8, stock, 96, bindings, true, StockStatus.Ready);
         Assert.Equal(StockStatus.Ready, fits.Status);
         Assert.Equal(new StockRow(new(1), 9), Assert.Single(fits.Rows));
     }
@@ -149,23 +149,27 @@ public sealed class ModTests
     [Fact]
     public void TruncatedOrUnpaddedGarbageRepliesAreRejected()
     {
-        // a whole header (0.8.1: the chest view's empty binding after the host's rules) that promises a row it does not carry
+        // a whole header (0.10.0 channel 11: cross-base metadata + empty links/targets + chest view's empty binding) that promises a row it does not carry
         var writer = new NetWriter().UInt32(3).Byte((byte)StockStatus.Ready).Bool(false)
             .Byte(0).Byte(0).Int32(0).Byte(0).Byte(0).Byte(0).Byte(0).UInt16(0).UInt16(0).UInt16(0)
-            .Byte((byte)LedgerRules.DefaultBindings).Byte((byte)LedgerRules.DefaultChestReach).Guid(Guid.Empty).UInt16(1);
+            .Byte((byte)LedgerRules.DefaultBindings).Byte((byte)LedgerRules.DefaultChestReach)
+            .Byte((byte)LedgerRules.DefaultBaseLinks).String("").Byte(0).Byte(0)
+            .Guid(Guid.Empty).UInt16(1);
         Assert.Equal(StockSnapshot.HeaderBytes, writer.Length);
         Assert.Throws<NetFormatException>(() => { var r = new NetReader(writer.WrittenSpan); StockSnapshot.Decode(ref r); });
         // the same header without the row decodes, padded to a word as the game's transport sends it
         writer.Clear();
         writer.UInt32(3).Byte((byte)StockStatus.Ready).Bool(false).Byte(0).Byte(0).Int32(0).Byte(0).Byte(0).Byte(0).Byte(0)
             .UInt16(0).UInt16(0).UInt16(0).Byte((byte)LedgerRules.DefaultBindings).Byte((byte)LedgerRules.DefaultChestReach)
+            .Byte((byte)LedgerRules.DefaultBaseLinks).String("").Byte(0).Byte(0)
             .Guid(Guid.Empty).UInt16(0).Byte(0).Byte(0);
         var whole = new NetReader(writer.WrittenSpan);
         Assert.Equal(StockStatus.Ready, StockSnapshot.Decode(ref whole).Status);
-        // a 0.8.0 reply (no chest view field, no nicknames) is cut short for 0.8.1
+        // a 0.8.2 / channel 10 reply (no cross-base metadata) is cut short for 0.10.0
         writer.Clear();
         writer.UInt32(3).Byte((byte)StockStatus.Ready).Bool(false).Byte(0).Byte(0).Int32(0).Byte(0).Byte(0).Byte(0).Byte(0)
-            .UInt16(0).UInt16(0).UInt16(0).Byte((byte)LedgerRules.DefaultBindings).Byte((byte)LedgerRules.DefaultChestReach).UInt16(0);
+            .UInt16(0).UInt16(0).UInt16(0).Byte((byte)LedgerRules.DefaultBindings).Byte((byte)LedgerRules.DefaultChestReach)
+            .Guid(Guid.Empty).UInt16(0);
         Assert.Throws<NetFormatException>(() => { var r = new NetReader(writer.WrittenSpan); StockSnapshot.Decode(ref r); });
         writer.Clear();
         StockSnapshot.Notice(3, StockStatus.Busy).Encode(writer);

@@ -285,26 +285,26 @@ public sealed class BackpackMoveTests
     }
 
     [Fact]
-    public void TheMovesBindToKilnsSignatureOnly()
+    public async Task TheMovesBindToKilnsSignatureOnly()
     {
         var (move, ready) = BackpackMoves.Bind(typeof(Kiln3211Items));
         Assert.NotNull(move);
         Assert.True(ready!());
-        var result = move!(Owner, Stack(0, Wood, 20), Empty(5), 20, MoveOptions.None).Result;
+        var result = await move!(Owner, Stack(0, Wood, 20), Empty(5), 20, MoveOptions.None);
         Assert.Equal((ItemsStatus.Done, 20, 1), (result.Status, result.Done, Kiln3211Items.Calls));
         Assert.Equal((null, null), BackpackMoves.Bind(typeof(Kiln329Items)));
         Assert.Equal((null, null), BackpackMoves.Bind(typeof(OddItems)));
     }
 
     [Fact]
-    public void OnTheKilnThisBuildsAgainstTheMovesAreBound()
+    public async Task OnTheKilnThisBuildsAgainstTheMovesAreBound()
     {
         // 0.9.0 builds against Kiln 32.24, which has Items.MoveWithin: the binding finds it. The test kit runs no moves
         // (Items.MovesWithinAvailable is false offline), so they are off: a move answers without asking Kiln and says why.
         Assert.True(BackpackMoves.Installed);
         Assert.False(BackpackMoves.Available);
         Assert.Equal(BackpackMoveState.Off, BackpackMoves.State);
-        var result = BackpackMoves.Move(Owner, Stack(0, Wood, 20), Empty(5), 20).Result;
+        var result = await BackpackMoves.Move(Owner, Stack(0, Wood, 20), Empty(5), 20);
         Assert.Equal(ItemsStatus.Unavailable, result.Status);
         Assert.DoesNotContain(BackpackMoves.KilnVersion, result.Message);
         Assert.Contains("0.2.0-dev.32.11", TerminalPanel.MovesNote(BackpackMoveState.NeedsKiln));

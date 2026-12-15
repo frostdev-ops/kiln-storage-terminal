@@ -26,19 +26,37 @@ internal sealed class LedgerReach
         new("kiln-storage-terminal.flame-relay-hanging.prop", new(0, -.625f, 0)),
     ];
 
+    internal static bool IsRelayTemplate(string? templateName) =>
+        templateName is not null && RelayLooks.Any(look => string.Equals(look.Template, templateName, StringComparison.OrdinalIgnoreCase));
+
     private readonly WorldPosition[] _centers;
     internal IReadOnlyList<WorldPosition> Centers => _centers;
     internal IReadOnlyList<RelayEdge> Edges { get; }
-    internal int RelayCount => _centers.Length - 1;
+    /// <summary>Connected physical Flame Relays (excluding the root ledger and remote cross-base roots).</summary>
+    internal int RelayCount => Edges.Count;
+    /// <summary>How many initial roots seeded the reach graph (1 for the root ledger plus remote linked roots).</summary>
+    internal int RootCount { get; }
     /// <summary>How far the ledger and each relay reach chests: the host's <see cref="LedgerRules.ChestReach"/>.</summary>
     internal int ChestRadius { get; }
 
-    internal LedgerReach(WorldPosition ledger, IEnumerable<WorldPosition> relays, int? chestRadius = null)
+    internal LedgerReach(WorldPosition ledger, IEnumerable<WorldPosition> relays, int? chestRadius = null,
+        IEnumerable<WorldPosition>? extraRoots = null)
     {
         ChestRadius = Math.Clamp(chestRadius ?? LedgerRules.ChestReach, LedgerRules.MinChestReach, LedgerRules.MaxChestReach);
         var candidates = new HashSet<WorldPosition>(relays);
-        candidates.Remove(ledger);
         var joined = new List<WorldPosition> { ledger };
+        candidates.Remove(ledger);
+        if (extraRoots is not null)
+        {
+            var seenRoots = new HashSet<WorldPosition> { ledger };
+            foreach (var root in extraRoots)
+            {
+                if (!seenRoots.Add(root)) continue;
+                joined.Add(root);
+                candidates.Remove(root);
+            }
+        }
+        RootCount = joined.Count;
         var edges = new List<RelayEdge>();
         int layerStart = 0;
         while (layerStart < joined.Count && edges.Count < MaxRelays)
@@ -89,13 +107,16 @@ internal sealed class LedgerReach
         return best;
     }
 
-    internal static LedgerReach Read(WorldPosition at, BaseInfo home)
+    internal static LedgerReach Read(WorldPosition at, BaseInfo home) =>
+        Read(KilnLedgerEnvironment.Instance, at, LedgerBase.From(home));
+
+    internal static LedgerReach Read(ILedgerEnvironment env, WorldPosition at, LedgerBase home)
     {
         try
         {
-            if (!Capabilities.Is("spawn.entities") || !Bases.Available)
+            if (!env.SpawnEntitiesAvailable || !env.BasesAvailable)
                 return new(at, []);
-            return new(at, FindRelays(home, at).Select(relay => relay.Info.Position));
+            return new(at, FindRelays(env, home, at).Select(relay => relay.Info.Position));
         }
         catch (KilnUnavailableException)
         {
@@ -108,12 +129,15 @@ internal sealed class LedgerReach
     [RequiresCapability("spawn.entities")]
     [RequiresCapability("kiln.spawn")]
     [RequiresCapability("stations.read")]
-    internal static List<(EntityInfo Info, RelayLook Look)> FindRelays(BaseInfo home, WorldPosition at)
+    internal static List<(EntityInfo Info, RelayLook Look)> FindRelays(BaseInfo home, WorldPosition at) =>
+        FindRelays(KilnLedgerEnvironment.Instance, LedgerBase.From(home), at);
+
+    internal static List<(EntityInfo Info, RelayLook Look)> FindRelays(ILedgerEnvironment env, LedgerBase home, WorldPosition at)
     {
         var relays = new List<(EntityInfo, RelayLook)>();
         foreach (var look in RelayLooks)
-            if (Content.Templates.Get(look.Template) is { } template)
-                foreach (var info in FindPropEntities(template.Guid, home, at))
+            if (env.TemplateGuid(look.Template) is { } template)
+                foreach (var info in FindPropEntities(env, template, home, at))
                     relays.Add((info, look));
         return relays;
     }
@@ -121,7 +145,10 @@ internal sealed class LedgerReach
     [RequiresCapability("spawn.entities")]
     [RequiresCapability("kiln.spawn")]
     [RequiresCapability("stations.read")]
-    internal static List<EntityInfo> FindPropEntities(Guid template, BaseInfo home, WorldPosition at)
+    internal static List<EntityInfo> FindPropEntities(Guid template, BaseInfo home, WorldPosition at) =>
+        FindPropEntities(KilnLedgerEnvironment.Instance, template, LedgerBase.From(home), at);
+
+    internal static List<EntityInfo> FindPropEntities(ILedgerEnvironment env, Guid template, LedgerBase home, WorldPosition at)
     {
         var center = new WorldPosition((home.Min.X + home.Max.X) / 2, (home.Min.Y + home.Max.Y) / 2,
             (home.Min.Z + home.Max.Z) / 2);
@@ -139,13 +166,14 @@ internal sealed class LedgerReach
         IReadOnlyList<EntityId> found;
         do
         {
-            found = Spawn.Find(template, center, radius, capacity);
+            found = env.FindEntities(template, center, radius, capacity);
             if (found.Count < capacity || capacity == 1 << 20) break;
             capacity *= 2;
         } while (true);
         var matches = new List<EntityInfo>();
         foreach (var prop in found)
-            if (Spawn.Inspect(prop) is { Template: { } actual } info && actual == template && Bases.Of(prop)?.Id == home.Id)
+            if (env.Inspect(prop) is { Template: { } actual } info && actual == template &&
+                env.BaseOf(prop) is { } propBase && BaseAnchor.SameBaseByAltar(propBase, home))
                 matches.Add(info);
         return matches;
     }

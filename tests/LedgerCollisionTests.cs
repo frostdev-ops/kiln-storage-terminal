@@ -50,11 +50,15 @@ public sealed class LedgerCollisionTests
     public void ReleaseManifestComesFromThePublishedSdkAndKeepsTheRuntimeFloor()
     {
         var manifest = JsonNode.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "KilnStorageTerminal.kiln.mod.json")))!;
-        Assert.Equal("0.9.2", (string?)manifest["version"]);
-        Assert.Equal("0.2.49", (string?)manifest["apiVersion"]);
-        Assert.Equal(">=0.2.0-dev.32.25", (string?)manifest["dependencies"]!["kiln"]);
-        Assert.StartsWith("0.2.0-dev.32.25+", (string?)manifest["kilnBuild"]!["version"]);
-        Assert.Equal("0.2.49", (string?)manifest["kilnBuild"]!["api"]);
+        Assert.Equal("0.10.0", (string?)manifest["version"]);
+        Assert.Equal("0.2.62", (string?)manifest["apiVersion"]);
+        Assert.Equal(">=0.2.0-dev.33.5", (string?)manifest["dependencies"]!["kiln"]);
+        Assert.StartsWith("0.2.0-dev.33.5+", (string?)manifest["kilnBuild"]!["version"]);
+        Assert.Equal("0.2.62", (string?)manifest["kilnBuild"]!["api"]);
+        Assert.Equal("https://www.nexusmods.com/enshrouded/mods/438", (string?)manifest["url"]);
+        Assert.Equal("github", (string?)manifest["updates"]?["provider"]);
+        Assert.Equal("frostdev-ops/kiln-storage-terminal", (string?)manifest["updates"]?["repository"]);
+        Assert.Equal("kiln-storage-terminal-{version}.zip", (string?)manifest["updates"]?["asset"]);
     }
 
     private static (Vector3 Min, Vector3 Max) ModelBounds()

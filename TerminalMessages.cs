@@ -3,10 +3,16 @@ using Kiln;
 
 namespace KilnStorageTerminal;
 
-internal enum LedgerAction : byte { Read, Unbind, ScanNearby, BindNearby, BindAllNearby, TakeChest, QuickStack, TakeBack, UnbindAll, Rename }
+internal enum LedgerAction : byte
+{
+    Read, Unbind, ScanNearby, BindNearby, BindAllNearby, TakeChest, QuickStack, TakeBack, UnbindAll, Rename,
+    // Cross-base linking (0.10.0):
+    AuthorizeBase, PrepareLink, ScanLinkTargets, LinkBase, UnlinkBase
+}
 
 /// <summary>A request at the ledger. <see cref="Binding"/>: the bound chest it is about (on a Read, the chest whose stacks the
-/// reply should carry, 0.8.1). <see cref="Nickname"/>: a Rename's new ledger name for the chest (empty: its own name again).</summary>
+/// reply should carry, 0.8.1; on LinkBase/UnlinkBase, the server-issued target or link id, 0.10.0). <see cref="Nickname"/>: a
+/// Rename's new ledger name for the chest (empty: its own name again).</summary>
 internal readonly record struct LedgerRequest(uint Number, LedgerAction Action, EntityId Ledger,
     EntityId Chest = default, Guid Binding = default, Guid Visit = default, string Nickname = "") : INetMessage<LedgerRequest>
 {
@@ -20,7 +26,7 @@ internal readonly record struct LedgerRequest(uint Number, LedgerAction Action, 
         LedgerWire.End(ref r);
         if (!Enum.IsDefined(request.Action) || request.Ledger.IsNone || request.Visit == Guid.Empty ||
             (request.Action == LedgerAction.BindNearby) != !request.Chest.IsNone ||
-            (NamesChest(request.Action) ? request.Binding == Guid.Empty
+            (RequiresGuid(request.Action) ? request.Binding == Guid.Empty
                 : request.Action != LedgerAction.Read && request.Binding != Guid.Empty) ||
             (request.Action == LedgerAction.Rename ? LedgerNames.Nickname(request.Nickname) is null : request.Nickname.Length != 0))
             throw new NetFormatException("Invalid ledger request.");
@@ -30,6 +36,10 @@ internal readonly record struct LedgerRequest(uint Number, LedgerAction Action, 
     /// <summary>Actions about one bound chest, which always name it.</summary>
     internal static bool NamesChest(LedgerAction action) =>
         action is LedgerAction.Unbind or LedgerAction.TakeChest or LedgerAction.QuickStack or LedgerAction.Rename;
+
+    /// <summary>Actions that require a non-empty Guid in <see cref="Binding"/>.</summary>
+    internal static bool RequiresGuid(LedgerAction action) =>
+        NamesChest(action) || action is LedgerAction.LinkBase or LedgerAction.UnlinkBase;
 }
 
 /// <summary>A bound chest's nickname (0.8.1): the ledger's own name for it, kept with the binding. The chest keeps its name in
@@ -94,7 +104,10 @@ internal enum StockStatus : byte
     // A move within the reader's backpack (0.8.2), each with a fresh reading but BagMovesOff: moved, merged or swapped; merged
     // in part (the stack there filled up); no room (that stack is full, or part of a stack onto another item); a slot no longer
     // holds what the reader saw; the game refused (an equipped or selected slot); moves within the backpack are off.
-    BagMoved, BagPartial, BagNoRoom, BagChanged, BagRefused, BagMovesOff
+    BagMoved, BagPartial, BagNoRoom, BagChanged, BagRefused, BagMovesOff,
+    // Cross-base linking (0.10.0):
+    BaseAuthorized, LinkPrepared, LinkTargets, BaseLinked, BaseUnlinked,
+    AlreadyLinked, LinksFull, CrossBaseDisabled, BaseOwnershipNeeded, BaseUnavailable
 }
 
 /// <summary>What a slot's item is beyond its id and count (0.8.1). <see cref="Single"/>: one piece with an item entity of its
@@ -133,16 +146,25 @@ internal readonly record struct StockRow(ItemId Item, long Count, ItemId Shown =
     internal bool Single => (Flags & SlotFlags.Single) != 0;
 }
 
-/// <summary>A bound chest. <see cref="Present"/>: the ledger reaches it. <see cref="Missing"/>: it is gone from the base
-/// (picked up or destroyed); a chest that is there but beyond reach is neither. <see cref="Name"/> is the chest's own name in
-/// the game, <see cref="Nickname"/> the ledger's name for it (empty: none, 0.8.1).</summary>
+/// <summary>A bound chest. <see cref="Present"/>: the ledger reaches it. <see cref="Missing"/>: it is gone from its base
+/// (picked up or destroyed). <see cref="State"/> (0.10.0): explicit cross-base state (<see cref="BindingAccess.NoAccess"/> or
+/// <see cref="BindingAccess.BaseMissing"/>). <see cref="BaseName"/>: the remote base name for cross-base bindings (empty for
+/// same-base).</summary>
 internal readonly record struct BindingRow(Guid Id, string Name, bool Present, bool Paid = false, bool Missing = false,
-    string Nickname = "")
+    string Nickname = "", BindingAccess? State = null, string BaseName = "")
 {
+    internal BindingAccess Access => State ?? (Missing ? BindingAccess.Missing : Present ? BindingAccess.InReach : BindingAccess.OutOfReach);
     /// <summary>The name the ledger shows: its nickname, else the chest's own name.</summary>
     internal string Shown => string.IsNullOrEmpty(Nickname) ? Name : Nickname;
     internal bool Nicknamed => !string.IsNullOrEmpty(Nickname);
+    internal bool CrossBase => !string.IsNullOrEmpty(BaseName);
 }
+
+/// <summary>One cross-base link saved on the opened ledger (0.10.0).</summary>
+internal readonly record struct BaseLinkRow(Guid Id, CrossBaseLinkKind Kind, string Name, BaseLinkState State);
+
+/// <summary>One eligible cross-base link target offered by the server for <see cref="LedgerAction.ScanLinkTargets"/> (0.10.0).</summary>
+internal readonly record struct LinkTargetRow(Guid TargetId, CrossBaseLinkKind Kind, string Name, bool Prepared = false);
 
 /// <summary>One stack in a bound chest (0.8.1): its place among the chest's slots, the slot a take names, the item and its
 /// count, the item the game shows for it (see <see cref="StockRow"/>), whether it is a single piece and, since 0.8.2, its
@@ -184,12 +206,14 @@ internal sealed record ChestView(Guid Binding, ushort Slots, ChestSlotRow[] Rows
         return new(binding, position, rows.ToArray());
     }
 }
-internal readonly record struct NearbyRow(EntityId Entity, string Name, ushort Distance);
+internal readonly record struct NearbyRow(EntityId Entity, string Name, ushort Distance, string BaseName = "");
 
 internal sealed record StockSnapshot(uint Number, StockStatus Status, StockRow[] Rows, BindingRow[] Bindings,
     bool CanBind) : INetMessage<StockSnapshot>
 {
     internal NearbyRow[] Candidates { get; init; } = [];
+    internal BaseLinkRow[] BaseLinks { get; init; } = [];
+    internal LinkTargetRow[] LinkTargets { get; init; } = [];
     internal int Moved { get; init; }
     internal int Relays { get; init; }
     /// <summary>Chests a bind wrote, and chests it left unbound (mostly for lack of pages).</summary>
@@ -198,21 +222,32 @@ internal sealed record StockSnapshot(uint Number, StockStatus Status, StockRow[]
     internal PageRefund Refund { get; init; }
     /// <summary>The reader's pages, spare pages in the ledger and other stacks kept in it (only for binders).</summary>
     internal PageCounts Pages { get; init; }
-    /// <summary>The host's binding limit and chest reach in metres (<see cref="LedgerRules"/>), for the reader's view.</summary>
+    /// <summary>The host's binding limit, chest reach in metres, and cross-base link limit (<see cref="LedgerRules"/>).</summary>
     internal int Limit { get; init; } = LedgerRules.MaxBindings;
     internal int Reach { get; init; } = LedgerRules.ChestReach;
+    internal int BaseLinkLimit { get; init; } = LedgerRules.MaxBaseLinks;
+    /// <summary>How the opened ledger's home base is authorized for cross-base links (0.10.0).</summary>
+    internal BaseAuthState HomeAuth { get; init; }
+    /// <summary>Base name of this player's active prepared cross-base link, if any (empty for none).</summary>
+    internal string PreparedBase { get; init; } = "";
     /// <summary>The stacks of the bound chest the request named, when the ledger reads it (0.8.1).</summary>
     internal ChestView? Chest { get; init; }
     internal const int MaxRows = 4096;
     /// <summary>The most bindings any ledger can hold (the host's limit is at most this).</summary>
     internal const int MaxBindings = LedgerRules.MaxBindingsCap;
+    internal const int MaxLinkTargets = 64;
     internal const int MaxNameBytes = 80;
-    // 0.8.1: the named chest's binding (16 bytes, empty for none) and each binding's nickname.
-    internal const int HeaderBytes = 42;
+    // 0.10.0 (channel 11): 42 bytes from 0.8.2 + packed (BaseLinkLimit|HomeAuth) (1) + BaseLinks count (1) +
+    // LinkTargets count (1) + PreparedBase length (1) = 46 bytes when empty.
+    internal const int HeaderBytes = 46;
     // 0.8.1: each row's flags (one byte); 0.8.2: its look (four).
     internal const int RowBytes = 17 + ItemLook.Bytes;
-    internal const int MaxBytes = (HeaderBytes + MaxRows * RowBytes + MaxBindings * (27 + 2 * MaxNameBytes) +
-        MaxBindings * (2 + LedgerNames.MaxNicknameBytes) + ChestView.HeaderBytes + ChestView.MaxSlots * ChestView.RowBytes + 3) & ~3;
+    internal const int MaxBytes = (HeaderBytes + BaseAnchor.MaxNameBytes + MaxRows * RowBytes +
+        MaxBindings * (27 + 2 * MaxNameBytes + 1 + BaseAnchor.MaxNameBytes) +
+        MaxBindings * (2 + LedgerNames.MaxNicknameBytes) +
+        LedgerRules.MaxBaseLinksCap * (16 + 1 + 1 + 1 + BaseAnchor.MaxNameBytes) +
+        MaxLinkTargets * (16 + 1 + 1 + 1 + BaseAnchor.MaxNameBytes) +
+        ChestView.HeaderBytes + ChestView.MaxSlots * ChestView.RowBytes + 3) & ~3;
 
     internal static StockSnapshot Notice(uint number, StockStatus status) => new(number, status, [], [], false);
 
@@ -220,13 +255,22 @@ internal sealed record StockSnapshot(uint Number, StockStatus Status, StockRow[]
     {
         w.UInt32(Number).Byte((byte)Status).Bool(CanBind).Byte(checked((byte)Bindings.Length));
         foreach (var link in Bindings)
-            w.Guid(link.Id).String(link.Name).Bool(link.Present).Bool(link.Paid).Bool(link.Missing).String(link.Nickname ?? "");
+        {
+            byte access = link.Present && link.Missing ? (byte)255 : (byte)link.Access;
+            w.Guid(link.Id).String(link.Name).Byte(access).Bool(link.Paid).String(link.Nickname ?? "").String(link.BaseName ?? "");
+        }
         w.Byte(checked((byte)Candidates.Length));
-        foreach (var nearby in Candidates) w.Entity(nearby.Entity).UInt16(nearby.Distance).String(nearby.Name);
+        foreach (var nearby in Candidates) w.Entity(nearby.Entity).UInt16(nearby.Distance).String(nearby.Name).String(nearby.BaseName ?? "");
         w.Int32(Moved).Byte(checked((byte)Relays));
         w.Byte(checked((byte)Bound)).Byte(checked((byte)Skipped)).Byte((byte)Refund)
             .UInt16(Clamp(Pages.Carried)).UInt16(Clamp(Pages.Spare)).UInt16(Clamp(Pages.Stored));
         w.Byte(checked((byte)Limit)).Byte(checked((byte)Reach));
+        byte crossMeta = (byte)((Math.Clamp(BaseLinkLimit, 0, 31) & 0x1F) | (((byte)HomeAuth & 0x07) << 5));
+        w.Byte(crossMeta).String(PreparedBase ?? "");
+        w.Byte(checked((byte)BaseLinks.Length));
+        foreach (var bl in BaseLinks) w.Guid(bl.Id).Byte((byte)bl.Kind).Byte((byte)bl.State).String(bl.Name ?? "");
+        w.Byte(checked((byte)LinkTargets.Length));
+        foreach (var target in LinkTargets) w.Guid(target.TargetId).Byte((byte)target.Kind).Bool(target.Prepared).String(target.Name ?? "");
         w.Guid(Chest?.Binding ?? Guid.Empty);
         if (Chest is { } view)
         {
@@ -256,9 +300,22 @@ internal sealed record StockSnapshot(uint Number, StockStatus Status, StockRow[]
         var bindings = new BindingRow[links];
         for (var i = 0; i < bindings.Length; i++)
         {
-            bindings[i] = new(r.Guid(), r.String(MaxNameBytes), r.Bool(), r.Bool(), r.Bool(), r.String(LedgerNames.MaxNicknameBytes));
-            if (bindings[i].Present && bindings[i].Missing || LedgerNames.Nickname(bindings[i].Nickname) != bindings[i].Nickname)
+            var id = r.Guid();
+            var name = r.String(MaxNameBytes);
+            var accessByte = r.Byte();
+            var paid = r.Bool();
+            var nickname = r.String(LedgerNames.MaxNicknameBytes);
+            var baseName = r.String(BaseAnchor.MaxNameBytes);
+            if (!Enum.IsDefined((BindingAccess)accessByte) || LedgerNames.Nickname(nickname) != nickname)
                 throw new NetFormatException("Invalid bound chest.");
+            var access = (BindingAccess)accessByte;
+            bindings[i] = access switch
+            {
+                BindingAccess.InReach => new(id, name, Present: true, Paid: paid, Missing: false, Nickname: nickname, State: null, BaseName: baseName),
+                BindingAccess.OutOfReach => new(id, name, Present: false, Paid: paid, Missing: false, Nickname: nickname, State: null, BaseName: baseName),
+                BindingAccess.Missing => new(id, name, Present: false, Paid: paid, Missing: true, Nickname: nickname, State: null, BaseName: baseName),
+                _ => new(id, name, Present: false, Paid: paid, Missing: false, Nickname: nickname, State: access, BaseName: baseName),
+            };
         }
 
         var candidates = r.Byte();
@@ -269,7 +326,7 @@ internal sealed record StockSnapshot(uint Number, StockStatus Status, StockRow[]
         {
             var entity = r.Entity();
             var distance = r.UInt16();
-            nearby[i] = new(entity, r.String(MaxNameBytes), distance);
+            nearby[i] = new(entity, r.String(MaxNameBytes), distance, r.String(BaseAnchor.MaxNameBytes));
         }
         var moved = r.Int32();
         var relays = r.Byte();
@@ -282,6 +339,40 @@ internal sealed record StockSnapshot(uint Number, StockStatus Status, StockRow[]
         int limit = r.Byte(), reach = r.Byte();
         if (limit is < 1 or > MaxBindings || reach is < LedgerRules.MinChestReach or > LedgerRules.MaxChestReach)
             throw new NetFormatException("Invalid ledger rules.");
+        byte crossMeta = r.Byte();
+        int baseLinkLimit = crossMeta & 0x1F;
+        var homeAuth = (BaseAuthState)((crossMeta >> 5) & 0x07);
+        if (baseLinkLimit > LedgerRules.MaxBaseLinksCap || !Enum.IsDefined(homeAuth))
+            throw new NetFormatException("Invalid cross-base metadata.");
+        var preparedBase = r.String(BaseAnchor.MaxNameBytes);
+        var baseLinkCount = r.Byte();
+        if (baseLinkCount > LedgerRules.MaxBaseLinksCap) throw new NetFormatException("Invalid cross-base links.");
+        var baseLinks = new BaseLinkRow[baseLinkCount];
+        for (var i = 0; i < baseLinks.Length; i++)
+        {
+            var lid = r.Guid();
+            var kind = (CrossBaseLinkKind)r.Byte();
+            var state = (BaseLinkState)r.Byte();
+            var lname = r.String(BaseAnchor.MaxNameBytes);
+            if (lid == Guid.Empty || !Enum.IsDefined(kind) || !Enum.IsDefined(state))
+                throw new NetFormatException("Invalid cross-base link.");
+            baseLinks[i] = new(lid, kind, lname, state);
+        }
+        var targetCount = r.Byte();
+        if (targetCount > MaxLinkTargets || (status != StockStatus.LinkTargets && targetCount != 0))
+            throw new NetFormatException("Invalid cross-base link targets.");
+        var linkTargets = new LinkTargetRow[targetCount];
+        for (var i = 0; i < linkTargets.Length; i++)
+        {
+            var tid = r.Guid();
+            var kind = (CrossBaseLinkKind)r.Byte();
+            var prepared = r.Bool();
+            var tname = r.String(BaseAnchor.MaxNameBytes);
+            if (tid == Guid.Empty || !Enum.IsDefined(kind))
+                throw new NetFormatException("Invalid cross-base link target.");
+            linkTargets[i] = new(tid, kind, tname, prepared);
+        }
+
         var chest = DecodeChest(ref r, status);
         var count = r.UInt16();
         if (count > MaxRows || (!HasRows(status) && count != 0)
@@ -299,8 +390,10 @@ internal sealed record StockSnapshot(uint Number, StockStatus Status, StockRow[]
         LedgerWire.End(ref r);
         return new(number, status, rows, bindings, canBind)
         {
-            Candidates = nearby, Moved = moved, Relays = relays, Bound = bound, Skipped = skipped, Refund = refund, Pages = pages,
-            Limit = limit, Reach = reach, Chest = chest
+            Candidates = nearby, BaseLinks = baseLinks, LinkTargets = linkTargets,
+            Moved = moved, Relays = relays, Bound = bound, Skipped = skipped, Refund = refund, Pages = pages,
+            Limit = limit, Reach = reach, BaseLinkLimit = baseLinkLimit, HomeAuth = homeAuth, PreparedBase = preparedBase,
+            Chest = chest
         };
     }
 
@@ -329,7 +422,8 @@ internal sealed record StockSnapshot(uint Number, StockStatus Status, StockRow[]
     /// <summary>Statuses whose reply carries the ledger's contents.</summary>
     internal static bool HasRows(StockStatus status) => status is StockStatus.Ready or StockStatus.Unbound or
         StockStatus.Moved or StockStatus.NoMove or StockStatus.UnboundAll or StockStatus.Renamed or StockStatus.BagMoved or
-        StockStatus.BagPartial or StockStatus.BagNoRoom or StockStatus.BagChanged or StockStatus.BagRefused;
+        StockStatus.BagPartial or StockStatus.BagNoRoom or StockStatus.BagChanged or StockStatus.BagRefused or
+        StockStatus.BaseAuthorized or StockStatus.LinkPrepared or StockStatus.BaseLinked or StockStatus.BaseUnlinked;
 
     private static ushort Clamp(int count) => (ushort)Math.Clamp(count, 0, ushort.MaxValue);
 
@@ -337,19 +431,55 @@ internal sealed record StockSnapshot(uint Number, StockStatus Status, StockRow[]
     // the nickname (the name the ledger shows) keeps at least half and the chest's own name the rest (none below 3 bytes).
     internal static BindingRow FitNames(BindingRow link, int bytes)
     {
-        if (!link.Nicknamed) return link with { Name = LedgerWire.FitName(link.Name, bytes), Nickname = "" };
-        int ownBytes = Encoding.UTF8.GetByteCount(link.Name);
-        var nickname = LedgerWire.FitName(link.Nickname, Math.Max(3, Math.Max(bytes / 2, bytes - ownBytes)));
+        var cleared = link with { BaseName = "" };
+        if (!cleared.Nicknamed) return cleared with { Name = LedgerWire.FitName(cleared.Name, bytes), Nickname = "" };
+        int ownBytes = Encoding.UTF8.GetByteCount(cleared.Name);
+        var nickname = LedgerWire.FitName(cleared.Nickname, Math.Max(3, Math.Max(bytes / 2, bytes - ownBytes)));
         int rest = bytes - Encoding.UTF8.GetByteCount(nickname);
-        return link with { Nickname = nickname, Name = rest >= 3 ? LedgerWire.FitName(link.Name, rest) : "" };
+        return cleared with { Nickname = nickname, Name = rest >= 3 ? LedgerWire.FitName(cleared.Name, rest) : "" };
+    }
+
+    // Link and nearby scans share space with existing links. Reserve half the packet for choices, even at 1 KiB.
+    internal int PickerBytes(int byteLimit, out StockSnapshot packet)
+    {
+        packet = this;
+        var writer = new NetWriter();
+        Encode(writer);
+        if (writer.Length > byteLimit / 2)
+        {
+            packet = this with { BaseLinks = BaseLinks.Select(b => b with { Name = LedgerWire.FitName(b.Name, 6) }).ToArray() };
+            writer.Clear();
+            packet.Encode(writer);
+        }
+        return writer.Length;
+    }
+
+    internal StockSnapshot FitPicker(int byteLimit, IEnumerable<LinkTargetRow> targets)
+    {
+        var bytes = PickerBytes(byteLimit, out var packet);
+        var rows = new List<LinkTargetRow>();
+        foreach (var target in targets)
+        {
+            bytes += 19 + Encoding.UTF8.GetByteCount(target.Name);
+            if (bytes > (byteLimit & ~3)) break;
+            rows.Add(target);
+        }
+        return packet with { LinkTargets = rows.ToArray() };
     }
 
     internal static StockSnapshot FromStock(uint number, IReadOnlyDictionary<ItemId, long> stock, int byteLimit,
         BindingRow[] bindings, bool canBind, StockStatus status, Func<ItemId, ItemId>? shown = null, ChestView? chest = null,
-        IReadOnlySet<ItemId>? singles = null, IReadOnlyDictionary<ItemId, ItemLook>? looks = null)
+        IReadOnlySet<ItemId>? singles = null, IReadOnlyDictionary<ItemId, ItemLook>? looks = null,
+        BaseLinkRow[]? baseLinks = null, BaseAuthState homeAuth = BaseAuthState.Unknown, string preparedBase = "")
     {
         var limit = Math.Min(byteLimit, MaxBytes) & ~3;
-        var packet = new StockSnapshot(number, status, [], bindings, canBind) { Chest = chest };
+        var packet = new StockSnapshot(number, status, [], bindings, canBind)
+        {
+            Chest = chest,
+            BaseLinks = baseLinks ?? [],
+            HomeAuth = homeAuth,
+            PreparedBase = preparedBase ?? ""
+        };
         var header = new NetWriter();
         packet.Encode(header);
         if (header.Length > limit && chest is { Rows.Length: > 0 })
@@ -359,15 +489,27 @@ internal sealed record StockSnapshot(uint Number, StockStatus Status, StockRow[]
             header.Clear();
             packet.Encode(header);
         }
+        if (header.Length > limit && packet.BaseLinks.Length > 0)
+        {
+            packet = packet with
+            {
+                PreparedBase = "",
+                BaseLinks = packet.BaseLinks.Select(bl => bl with { Name = LedgerWire.FitName(bl.Name, 12) }).ToArray()
+            };
+            header.Clear();
+            packet.Encode(header);
+        }
         if (header.Length > limit)
         {
             // Kiln clamps the channel to the host's configured message limit (as low as
             // 1 KiB). Keep every chest actionable, even if its displayed name must be shorter.
-            // GUID, two length prefixes (name, nickname), presence, paid and missing flags
+            // GUID (16), three length prefixes (name, nickname, baseName), access byte, paid bool = 21 bytes
             const int fixedBytesPerBinding = 16 + 1 + 1 + 1 + 1 + 1;
             if (bindings.Length == 0) return Notice(number, StockStatus.TooLarge);
             int viewBytes = packet.Chest is null ? 0 : ChestView.HeaderBytes;
-            int nameBytes = (limit - HeaderBytes - viewBytes) / bindings.Length - fixedBytesPerBinding;
+            int linksBytes = packet.BaseLinks.Sum(bl => 16 + 1 + 1 + 1 + Encoding.UTF8.GetByteCount(bl.Name));
+            int prepBytes = Encoding.UTF8.GetByteCount(packet.PreparedBase);
+            int nameBytes = (limit - HeaderBytes - viewBytes - linksBytes - prepBytes) / bindings.Length - fixedBytesPerBinding;
             if (nameBytes < 3) return Notice(number, StockStatus.TooLarge);
             packet = packet with { Bindings = bindings.Select(link => FitNames(link, nameBytes)).ToArray() };
             header.Clear();
